@@ -225,6 +225,52 @@ input,select,textarea{font-family:inherit}
 
 /* SHARE BTN WA */
 .wa-btn{background:#25D366;color:#fff;border-radius:var(--rr);padding:10px 16px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;width:100%;justify-content:center}
+
+/* ===== v3.2: animasi, transisi & feedback tombol ===== */
+:root{--ease:cubic-bezier(.22,.9,.3,1);--ease-pop:cubic-bezier(.34,1.56,.64,1)}
+html{scroll-behavior:smooth}
+@keyframes screenIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cardIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes modalIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+@keyframes overlayIn{from{opacity:0}to{opacity:1}}
+@keyframes ripple{to{transform:scale(1);opacity:0}}
+@keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+
+.screen.on{animation:screenIn .3s var(--ease)}
+.card,.item,.stat-box,.rekap-item{animation:cardIn .25s var(--ease) both}
+#overlay.show{animation:overlayIn .18s var(--ease)}
+#overlay.show .modal{animation:modalIn .3s var(--ease-pop)}
+#toast.show{animation:toastIn .3s var(--ease-pop)}
+
+.btn,.nb,.tab,.role-btn{-webkit-tap-highlight-color:transparent}
+.btn,.nb,.role-btn{position:relative;overflow:hidden}
+.btn{transition:transform .1s var(--ease),filter .15s,box-shadow .15s}
+.btn:active{transform:scale(.96)}
+.nb{transition:color .15s,transform .1s}
+.nb:active{transform:scale(.92)}
+.tab{transition:color .15s,border-color .15s}
+.role-btn{transition:transform .1s var(--ease),border-color .15s,color .15s}
+.role-btn:active{transform:scale(.98)}
+.gauge-fill{transition:width .5s var(--ease)}
+@media(hover:hover){
+  .btn:hover{filter:brightness(1.07);box-shadow:0 4px 12px rgba(0,0,0,.12)}
+  .item,.stat-box{transition:box-shadow .2s,transform .2s}
+  .item:hover,.stat-box:hover{box-shadow:0 4px 14px rgba(0,0,0,.12);transform:translateY(-1px)}
+}
+.rip{position:absolute;border-radius:50%;background:rgba(255,255,255,.5);transform:scale(0);pointer-events:none;animation:ripple .5s ease-out}
+.btn-ghost .rip,.role-btn .rip,.nb .rip{background:rgba(0,0,0,.14)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  .btn-ghost .rip,.role-btn .rip,.nb .rip{background:rgba(255,255,255,.18)}
+}}
+:root[data-theme=dark] .btn-ghost .rip,:root[data-theme=dark] .role-btn .rip,:root[data-theme=dark] .nb .rip{background:rgba(255,255,255,.18)}
+
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .screen.on,.card,.item,.stat-box,.rekap-item,#overlay.show,#overlay.show .modal,#toast.show{animation:none!important}
+  .btn,.nb,.tab,.role-btn,.item,.stat-box{transition:none!important}
+  .btn:active,.nb:active,.role-btn:active{transform:none!important}
+  .rip{display:none!important}
+}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -859,6 +905,13 @@ function tgl(d){return new Date(d||Date.now()).toLocaleDateString('id-ID',{day:'
 function jamTgl(d){if(!d)return '';return new Date(d).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB'}
 function nowLocalInput(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);}
 function toast(msg,dur=2500){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur)}
+if(!matchMedia("(prefers-reduced-motion: reduce)").matches)document.addEventListener("pointerdown",e=>{
+  const b=e.target.closest(".btn,.nb,.role-btn");if(!b)return;
+  const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height)*1.6;
+  const s=document.createElement("span");s.className="rip";
+  s.style.width=s.style.height=d+"px";s.style.left=(e.clientX-r.left-d/2)+"px";s.style.top=(e.clientY-r.top-d/2)+"px";
+  b.appendChild(s);s.addEventListener("animationend",()=>s.remove());
+},{passive:true});
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function fmtRp(n){return'Rp '+Number(n).toLocaleString('id-ID')}
 function skor(a){return Math.round((a.pb+a.fisik+a.mental+a.disiplin+a.kepemimpinan+a.komunikasi)/6*10)/10}
@@ -2230,7 +2283,7 @@ function renderTugasPPB(){
   let html='';
   if(C.tugasPPB_kirim(R)){
     html+=`<div class="sec">🎥 Kirim Tugas Video Latihan PBB</div>
-    <div class="alert alert-warn" style="font-size:12px;margin-bottom:10px">⚠️ Rekam latihan PBB mandiri selama libur, unggah ke Google Drive, lalu atur sharing link menjadi <strong>"Siapa saja yang memiliki link"</strong> agar bisa dibuka Pelatih/Pembina. Tempel link-nya di bawah ini.</div>
+    <div class="alert alert-warn" style="font-size:12px;margin-bottom:10px">⚠️ Rekam latihan PBB mandiri selama libur, unggah ke Google Drive, lalu atur sharing link menjadi <strong>"Siapa saja yang memiliki link"</strong> agar bisa dibuka Pelatih/Pembina. Tempel link-nya di bawah ini. Boleh kirim <strong>lebih dari sekali per minggu</strong> (misal tiap materi latihan beda dikirim terpisah) — tugas lama yang sudah tidak diperlukan bisa dihapus sendiri atau oleh pamong/pelatih.</div>
     <div class="card">
       <div class="field"><label>Nama</label><input id="tp-nama" placeholder="Nama lengkap Anda"></div>
       <div class="field"><label>Judul/Materi Latihan</label><input id="tp-judul" placeholder="Misal: Latihan Hadap Kanan & Balik Kanan"></div>
@@ -2247,7 +2300,7 @@ function renderTugasPPB(){
       <div style="font-size:13px;margin-top:6px"><a href="${esc(t.link)}" target="_blank" rel="noopener">🔗 Buka Video</a></div>
       ${t.catatan?`<div style="font-size:12px;color:var(--fg2);margin-top:4px">📝 ${esc(t.catatan)}</div>`:''}
       ${t.catatanPemeriksa?`<div style="font-size:12px;color:var(--fg2);margin-top:6px;background:var(--card2);padding:6px 8px;border-radius:8px">💬 ${esc(t.catatanPemeriksa)} <span style="color:var(--fg3)">— ${esc(t.dicekOleh||'')}</span></div>`:''}
-      ${t.status!=='dicek'?`<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" style="color:#ef4444" onclick="hapusTugasPPB('${t.id}')">🗑 Hapus</button></div>`:''}
+      <div style="margin-top:8px"><button class="btn btn-ghost btn-sm" style="color:#ef4444" onclick="hapusTugasPPB('${t.id}')">🗑 Hapus</button></div>
       </div>`;
     });
   }
@@ -2266,6 +2319,7 @@ function renderTugasPPB(){
       ${C.tugasPPB_cek(R)?`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
         ${t.status!=='dicek'?`<button class="btn btn-ok btn-sm" onclick="tandaiDicekTugas('${t.id}')">✅ Tandai Sudah Dicek</button>`:''}
         <button class="btn btn-ghost btn-sm" onclick="modalCatatanTugas('${t.id}')">💬 ${t.catatanPemeriksa?'Ubah':'Beri'} Catatan</button>
+        <button class="btn btn-ghost btn-sm" style="color:#ef4444" onclick="hapusTugasPPB('${t.id}')">🗑 Hapus</button>
       </div>`:''}
       </div>`;
     });
@@ -4529,7 +4583,7 @@ function buildNotulenBodyHTML(){
     <p style="font-size:10pt;color:#555">Dicatat oleh: ${esc(e.dicatatOleh||'-')}</p>
     <hr style="border:none;border-top:1px solid #ccc;margin:12pt 0">`).join('')||'<p>(belum ada notulen)</p>';
   return `<div class="kop"><h1>Notulen Rapat &amp; Evaluasi</h1><p>PASKIBRA MAN 1 Belitung — ${bulan}</p></div>${rows}
-  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br><br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung<br><br><br><br><strong>Eki Ripan J.R, S.Pd., Gr.</strong></td></tr></table>`;
+  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br><br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung<br><br><br><br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong></td></tr></table>`;
 }
 function cetakNotulenPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
@@ -4701,7 +4755,7 @@ B. Jadwal Latihan
 
 C. Daftar Pembina dan Pelatih
    No  Nama                          Keterangan
-   1.  Eki Ripan J.R, S.Pd., Gr.     Pembina
+   1.  Eki Ripan J.R, S.Pd., M.Pd., Gr.     Pembina
    2.  Pelatih                        Pelatih
    3.  Seluruh Anggota PPS Purna      Pelatih
 
@@ -4773,7 +4827,7 @@ B. Saran
 
 
    _________________________
-   Eki Ripan J.R, S.Pd., Gr.
+   Eki Ripan J.R, S.Pd., M.Pd., Gr.
    NIP. ...................
 
 ================================================================
@@ -4840,7 +4894,7 @@ function buildLaporanBodyHTML(){
   <tr><td class="center">3</td><td>Rabu</td><td>Menyesuaikan</td><td>Pertemuan / Kumpul Rutin</td></tr></table>
   <h3>C. Daftar Pembina dan Pelatih</h3>
   <table><tr><th>No</th><th>Nama</th><th>Keterangan</th></tr>
-  <tr><td class="center">1</td><td>Eki Ripan J.R, S.Pd., Gr.</td><td>Pembina</td></tr>
+  <tr><td class="center">1</td><td>Eki Ripan J.R, S.Pd., M.Pd., Gr.</td><td>Pembina</td></tr>
   <tr><td class="center">2</td><td>Pelatih</td><td>Pelatih</td></tr>
   <tr><td class="center">3</td><td>Seluruh Anggota PPS Purna</td><td>Pelatih</td></tr></table>
   <h3>D. Metode Penilaian Anggota</h3>
@@ -4870,7 +4924,7 @@ function buildLaporanBodyHTML(){
   <p>Diharapkan seluruh anggota dapat meningkatkan kedisiplinan dan semangat berlatih demi kemajuan Paskibra MAN 1 Belitung dan prestasi di tingkat kabupaten hingga nasional.</p>
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
-    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Eki Ripan J.R, S.Pd., Gr.</u></strong></p></td>
+    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong></p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
@@ -5050,7 +5104,7 @@ function renderInfoPengaturan(){
     <div style="font-size:14px;line-height:1.8">
       <strong>PASMANSABEL</strong><br>
       Aplikasi Manajemen PASKIBRA MAN 1 Belitung<br>
-      Versi 3.1 — 2026<br><br>
+      Versi 3.2 — 2026<br><br>
       <strong>Fitur:</strong><br>
       • Manajemen anggota & absensi<br>
       • Program kerja & proposal<br>
@@ -5250,7 +5304,7 @@ function resetData(){
 <style>.pd{width:14px;height:14px;border-radius:50%;border:2px solid var(--border);background:transparent;transition:.2s}.pd.filled{background:var(--accent);border-color:var(--accent)}</style>
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
-  © 2026 Eki Ripan J.R, S.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
+  © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
   <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span>
 </div>
 </body>
