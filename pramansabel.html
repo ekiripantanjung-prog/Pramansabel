@@ -322,6 +322,11 @@ html{scroll-behavior:smooth}
 <!-- TOAST -->
 <div id="toast"></div>
 
+<!-- BANNER VERSI BARU -->
+<div id="banner-update" style="display:none;position:fixed;top:0;left:0;right:0;z-index:1000;background:var(--primary,#2563eb);color:#fff;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top,0px));font-size:13px;text-align:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)" onclick="muatUlangVersiBaru()">
+  🔄 Versi baru aplikasi sudah tersedia — <strong>ketuk untuk muat ulang</strong>
+</div>
+
 <!-- MODAL OVERLAY -->
 <div id="overlay" onclick="closeModal(event)">
   <div class="modal" id="modal-body" onclick="e=>e.stopPropagation()"></div>
@@ -332,6 +337,7 @@ html{scroll-behavior:smooth}
 // DATA STORE
 // ═══════════════════════════════════════════
 const SK = 'pramansabel_v3';
+const APP_VERSION = '3.3';
 // Semua role selain Balonpas & Capas boleh dikasih PIN — kalau tidak, Balonpas/Capas
 // bisa lolos dari filter "Rahasia" dengan cara login memilih role lain yang tanpa PIN
 // (mis. PPS Aktif/Senior/Purna), karena role itu tidak termasuk yang difilter.
@@ -631,6 +637,17 @@ function migrasiAngkatan(){
   });
   if(changed)try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
   migrasiKodeEtik();
+  migrasiKasRibuan();
+}
+function migrasiKasRibuan(){
+  // Satu kali saja: dulu nominal kas diketik dalam ribuan tanpa dikalikan (mis. "118"
+  // untuk maksud Rp 118.000), jadi semua transaksi lama perlu dikali 1000 satu kali
+  // supaya tampil & terhitung benar di laporan. Ditandai supaya tidak dobel-kali lagi.
+  if(D.config.kasRibuanMigrated)return;
+  (D.kas||[]).forEach(k=>{ if(typeof k.nominal==='number')k.nominal=Math.round(k.nominal*1000); });
+  D.config.kasRibuanMigrated=true;
+  try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
+  if(typeof scheduleGSPush==='function')scheduleGSPush();
 }
 function migrasiKodeEtik(){
   if(!D.info)return;
@@ -906,6 +923,32 @@ function tgl(d){return new Date(d||Date.now()).toLocaleDateString('id-ID',{day:'
 function jamTgl(d){if(!d)return '';return new Date(d).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB'}
 function nowLocalInput(){const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);}
 function toast(msg,dur=2500){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur)}
+// ═══════════════════════════════════════════
+// CEK VERSI BARU — supaya update dari developer cepat ketahuan tanpa menunggu
+// pengguna bingung "kok belum berubah". File di GitHub Pages kadang masih
+// sempat di-cache browser/CDN beberapa menit setelah upload; ini mengecek
+// versi FILE SEBENARNYA di server (bukan cache) lalu menawarkan muat ulang
+// kalau beda dari versi yang sedang berjalan di layar ini.
+let _versiBaruTerdeteksi=null;
+async function cekVersiBaru(){
+  try{
+    const r=await fetch(location.pathname+'?cekversi='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const t=await r.text();
+    const m=/const APP_VERSION = '([\d.]+)'/.exec(t);
+    if(m&&m[1]&&m[1]!==APP_VERSION){
+      _versiBaruTerdeteksi=m[1];
+      const b=document.getElementById('banner-update');
+      if(b)b.style.display='block';
+    }
+  }catch(e){} // offline / jaringan lambat — diam saja, dicoba lagi nanti
+}
+function muatUlangVersiBaru(){
+  location.href=location.pathname+'?v='+Date.now();
+}
+setTimeout(cekVersiBaru,3000); // cek sesaat setelah app dibuka
+setInterval(cekVersiBaru,120000); // lalu cek ulang tiap 2 menit selama app terbuka
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible')cekVersiBaru(); });
 if(!matchMedia("(prefers-reduced-motion: reduce)").matches)document.addEventListener("pointerdown",e=>{
   const b=e.target.closest(".btn,.nb,.role-btn");if(!b)return;
   const r=b.getBoundingClientRect(),d=Math.max(r.width,r.height)*1.6;
@@ -4424,7 +4467,7 @@ function renderKeuangan(){
       <div class="field"><label>Jenis</label><select id="ks-jenis" onchange="updateKategoriKas()"><option value="masuk">Pemasukan</option><option value="keluar">Pengeluaran</option></select></div>
       <div class="field"><label>Kategori</label><select id="ks-kategori">${KATEGORI_KAS.masuk.map(k=>`<option>${k}</option>`).join('')}</select></div>
       <div class="field"><label>Keterangan</label><input id="ks-ket" placeholder="Contoh: Iuran bulan November - Kelas X IPA 1"></div>
-      <div class="field"><label>Jumlah (Rp)</label><input id="ks-nom" type="number" placeholder="0"><div style="font-size:11px;color:var(--fg3);margin-top:3px">Tulis angka penuh, contoh <b>500000</b> untuk Rp 500.000 — jangan disingkat jadi 500.</div></div>
+      <div class="field"><label>Jumlah (Ribuan Rupiah)</label><input id="ks-nom" type="number" placeholder="0"><div style="font-size:11px;color:var(--fg3);margin-top:3px">Tulis dalam ribuan, contoh ketik <b>500</b> untuk Rp 500.000 (otomatis dikalikan 1000).</div></div>
       <div class="field"><label>Bukti/Nota (opsional, foto struk/kuitansi)</label><input type="file" accept="image/*" id="ks-foto" onchange="prevKasFoto(this)"><img id="ks-foto-prev" class="photo-prev" style="display:none"></div>
       <button class="btn btn-primary btn-full" onclick="catatKas()">💾 Catat</button>
     </div>`;
@@ -4515,8 +4558,9 @@ function downloadKeuanganCSV(){
 }
 function catatKas(){
   const ket=document.getElementById('ks-ket').value.trim();
-  const nom=parseFloat(document.getElementById('ks-nom').value)||0;
-  if(!ket||!nom)return toast('Isi keterangan dan jumlah');
+  const nomRibuan=parseFloat(document.getElementById('ks-nom').value)||0;
+  if(!ket||!nomRibuan)return toast('Isi keterangan dan jumlah');
+  const nom=Math.round(nomRibuan*1000); // input dalam ribuan, disimpan dalam rupiah penuh
   const jenis=document.getElementById('ks-jenis').value;
   const kategori=document.getElementById('ks-kategori').value;
   const fotoSrc=document.getElementById('ks-foto-prev')?.src||null;
@@ -4584,7 +4628,7 @@ function buildNotulenBodyHTML(){
     <p style="font-size:10pt;color:#555">Dicatat oleh: ${esc(e.dicatatOleh||'-')}</p>
     <hr style="border:none;border-top:1px solid #ccc;margin:12pt 0">`).join('')||'<p>(belum ada notulen)</p>';
   return `<div class="kop"><h1>Notulen Rapat &amp; Evaluasi</h1><p>PASKIBRA MAN 1 Belitung — ${bulan}</p></div>${rows}
-  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br><br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung<br><br><br><br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table>`;
+  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung${D.ttd?`<br><img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:6pt">`:'<br><br><br><br>'}<strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table>`;
 }
 function cetakNotulenPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
@@ -4963,7 +5007,7 @@ function buildLaporanBodyHTML(){
   <p>Diharapkan seluruh anggota dapat meningkatkan kedisiplinan dan semangat berlatih demi kemajuan Paskibra MAN 1 Belitung dan prestasi di tingkat kabupaten hingga nasional.</p>
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
-    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
+    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:10pt">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
@@ -5143,7 +5187,7 @@ function renderInfoPengaturan(){
     <div style="font-size:14px;line-height:1.8">
       <strong>PASMANSABEL</strong><br>
       Aplikasi Manajemen PASKIBRA MAN 1 Belitung<br>
-      Versi 3.2 — 2026<br><br>
+      Versi ${APP_VERSION} — 2026<br><br>
       <strong>Fitur:</strong><br>
       • Manajemen anggota & absensi<br>
       • Program kerja & proposal<br>
