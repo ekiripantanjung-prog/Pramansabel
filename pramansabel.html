@@ -4646,7 +4646,7 @@ function buildNotulenBodyHTML(){
     <p style="font-size:10pt;color:#555">Dicatat oleh: ${esc(e.dicatatOleh||'-')}</p>
     <hr style="border:none;border-top:1px solid #ccc;margin:12pt 0">`).join('')||'<p>(belum ada notulen)</p>';
   return `<div class="kop"><h1>Notulen Rapat &amp; Evaluasi</h1><p>PASKIBRA MAN 1 Belitung — ${bulan}</p></div>${rows}
-  <div style="page-break-inside:avoid;break-inside:avoid"><table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung${D.ttd?`<br><img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:6pt">`:'<br><br><br><br>'}<strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table></div>`;
+  <div style="page-break-inside:avoid;break-inside:avoid"><table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung${D.ttd?`<br><img src="${D.ttd}" style="max-width:160px;max-height:85px;object-fit:contain;margin-top:6pt">`:'<br><br><br><br>'}<strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table></div>`;
 }
 function cetakNotulenPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
@@ -4671,7 +4671,7 @@ function cetakNotulenPDF(){
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['avoid-all','css','legacy']}
+    pagebreak:{mode:['css','legacy']}
   }).from(wrap).save()).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
@@ -4988,36 +4988,36 @@ function buildLaporanBodyHTML(){
   <h2>II. ISI LAPORAN</h2>
   <h3>A. Sekretariat</h3>
   <p>Madrasah Aliyah Negeri (MAN) 1 Belitung — Jalan Pattimura Km. 3,5 Tanjungpandan Belitung — Kode Pos 33415 — Telepon (0719) 9301239</p>
-  <h3>B. Jadwal Latihan</h3>
+  <div style="page-break-inside:avoid;break-inside:avoid"><h3>B. Jadwal Latihan</h3>
   <table><tr><th>No</th><th>Hari</th><th>Pukul</th><th>Keterangan</th></tr>
   <tr><td class="center">1</td><td>Sabtu</td><td>06.00 – 10.00 WIB</td><td>Latihan Rutin</td></tr>
   <tr><td class="center">2</td><td>Kamis</td><td>16.00 – 17.30 WIB</td><td>Jadwal Tambahan</td></tr>
-  <tr><td class="center">3</td><td>Rabu</td><td>Menyesuaikan</td><td>Pertemuan / Kumpul Rutin</td></tr></table>
-  <h3>C. Daftar Pembina dan Pelatih</h3>
+  <tr><td class="center">3</td><td>Rabu</td><td>Menyesuaikan</td><td>Pertemuan / Kumpul Rutin</td></tr></table></div>
+  <div style="page-break-inside:avoid;break-inside:avoid"><h3>C. Daftar Pembina dan Pelatih</h3>
   <table><tr><th>No</th><th>Nama</th><th>Keterangan</th></tr>
   <tr><td class="center">1</td><td>Eki Ripan J.R, S.Pd., M.Pd., Gr.</td><td>Pembina</td></tr>
   <tr><td class="center">2</td><td>Pelatih</td><td>Pelatih</td></tr>
-  <tr><td class="center">3</td><td>Seluruh Anggota PPS Purna</td><td>Pelatih</td></tr></table>
+  <tr><td class="center">3</td><td>Seluruh Anggota PPS Purna</td><td>Pelatih</td></tr></table></div>
   <h3>D. Metode Penilaian Anggota</h3>
   <p>Penilaian anggota meliputi: Sikap/Akhlaq/Etika, Kedisiplinan, Keaktifan, Ketahanan Fisik &amp; Mental, Kemampuan PBB, Kemampuan Melatih (PPS), dan Komunikasi Publik.</p>
   <h3>E. Daftar Nama Anggota Paskibra</h3>
   <p>Total anggota aktif: <strong>${totalAktif} orang</strong> | PPS Angkatan ${D.config.tahunAktif} (Aktif): ${D.anggota.filter(a=>a.role==='pps_aktif').length} | PPS Angkatan ${D.config.tahunSenior} (Senior): ${D.anggota.filter(a=>a.role==='pps_senior').length} | Balonpas/Capas: ${D.anggota.filter(a=>a.role==='balonpas'||a.role==='capas').length}</p>
   <table><tr><th>No</th><th>Nama</th><th>Kelas</th><th>Peran</th><th>Status</th></tr>${noAnggota||'<tr><td colspan="5" class="center">Belum ada data</td></tr>'}</table>
-  <h3>F. Daftar Inventaris</h3>
+  <div style="page-break-inside:avoid;break-inside:avoid"><h3>F. Daftar Inventaris</h3>
   <table><tr><th>No</th><th>Nama Barang</th><th>Jumlah</th><th>Kondisi</th></tr>
   <tr><td class="center">1</td><td>Bendera Merah Putih Upacara</td><td class="center">2 lembar</td><td>Baik</td></tr>
   <tr><td class="center">2</td><td>Tiang Bendera Portable</td><td class="center">1 set</td><td>Baik</td></tr>
   <tr><td class="center">3</td><td>Seragam PDL PASKIBRA</td><td class="center">${totalAktif} stel</td><td>Baik</td></tr>
   <tr><td class="center">4</td><td>Sepatu PDL</td><td class="center">${totalAktif} pasang</td><td>Baik</td></tr>
-  <tr><td class="center">5</td><td>Perlengkapan PBB</td><td class="center">1 set</td><td>Baik</td></tr></table>
+  <tr><td class="center">5</td><td>Perlengkapan PBB</td><td class="center">1 set</td><td>Baik</td></tr></table></div>
   <h3>G. Materi dan Uraian Kegiatan (Bulan ${bulan})</h3>
   <table><tr><th>No</th><th>Judul Kegiatan</th><th>Tanggal</th><th>Status</th></tr>${prokerRows||'<tr><td colspan="4" class="center">Belum ada kegiatan bulan ini</td></tr>'}</table>
-  <h3>H. Anggaran Yang Dikeluarkan (Bulan ${bulan})</h3>
+  <div style="page-break-inside:avoid;break-inside:avoid"><h3>H. Anggaran Yang Dikeluarkan (Bulan ${bulan})</h3>
   <table><tr><th>No</th><th>Tanggal</th><th>Keterangan</th><th>Jenis</th><th>Jumlah</th></tr>${kasRows||'<tr><td colspan="5" class="center">Belum ada transaksi bulan ini</td></tr>'}
   <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pemasukan Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masuk)}</td></tr>
   <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pengeluaran Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(keluar)}</td></tr>
   <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Selisih Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masuk-keluar)}</td></tr>
-  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Saldo Kas Keseluruhan (s.d. hari ini)</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masukTotal-keluarTotal)}</td></tr></table>
+  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Saldo Kas Keseluruhan (s.d. hari ini)</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masukTotal-keluarTotal)}</td></tr></table></div>
   <h2>III. PENUTUP</h2>
   <h3>A. Kesimpulan</h3>
   <p>Kegiatan ekstrakulikuler Paskibra MAN 1 Belitung pada Bulan ${bulan} telah berjalan sesuai program yang direncanakan. Jumlah anggota aktif sebanyak ${totalAktif} orang dengan tingkat kehadiran terpantau melalui sistem PASMANSABEL.${melebihi.length?` Terdapat ${melebihi.length} anggota yang melewati batas alfa dan perlu mendapat perhatian lebih.`:''}</p>
@@ -5026,7 +5026,7 @@ function buildLaporanBodyHTML(){
   <div style="page-break-inside:avoid;break-inside:avoid">
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
-    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:10pt">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
+    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:160px;max-height:85px;object-fit:contain;margin-top:10pt">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
@@ -5074,7 +5074,7 @@ function downloadLaporanPDF(){
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['avoid-all','css','legacy']}
+    pagebreak:{mode:['css','legacy']}
   }).from(wrap).save()).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
@@ -5105,7 +5105,7 @@ function shareNotulenPDF(){
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['avoid-all','css','legacy']}
+    pagebreak:{mode:['css','legacy']}
   }).from(wrap).outputPdf('blob')).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`,'application/pdf','Notulen Rapat & Evaluasi Paskibra');
@@ -5136,7 +5136,7 @@ function shareLaporanPDF(){
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['avoid-all','css','legacy']}
+    pagebreak:{mode:['css','legacy']}
   }).from(wrap).outputPdf('blob')).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`,'application/pdf',`Laporan Paskibra ${bulanNum} ${tahun}`);
