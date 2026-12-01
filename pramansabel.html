@@ -4646,7 +4646,7 @@ function buildNotulenBodyHTML(){
     <p style="font-size:10pt;color:#555">Dicatat oleh: ${esc(e.dicatatOleh||'-')}</p>
     <hr style="border:none;border-top:1px solid #ccc;margin:12pt 0">`).join('')||'<p>(belum ada notulen)</p>';
   return `<div class="kop"><h1>Notulen Rapat &amp; Evaluasi</h1><p>PASKIBRA MAN 1 Belitung — ${bulan}</p></div>${rows}
-  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung${D.ttd?`<br><img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:6pt">`:'<br><br><br><br>'}<strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table>`;
+  <div style="page-break-inside:avoid;break-inside:avoid"><table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung${D.ttd?`<br><img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:6pt">`:'<br><br><br><br>'}<strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table></div>`;
 }
 function cetakNotulenPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
@@ -5023,12 +5023,14 @@ function buildLaporanBodyHTML(){
   <p>Kegiatan ekstrakulikuler Paskibra MAN 1 Belitung pada Bulan ${bulan} telah berjalan sesuai program yang direncanakan. Jumlah anggota aktif sebanyak ${totalAktif} orang dengan tingkat kehadiran terpantau melalui sistem PASMANSABEL.${melebihi.length?` Terdapat ${melebihi.length} anggota yang melewati batas alfa dan perlu mendapat perhatian lebih.`:''}</p>
   <h3>B. Saran</h3>
   <p>Diharapkan seluruh anggota dapat meningkatkan kedisiplinan dan semangat berlatih demi kemajuan Paskibra MAN 1 Belitung dan prestasi di tingkat kabupaten hingga nasional.</p>
+  <div style="page-break-inside:avoid;break-inside:avoid">
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
     <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:120px;max-height:55px;object-fit:contain;margin-top:10pt">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
+  </div>
   <br><p style="text-align:center;font-size:9pt;color:#888">*Laporan digenerate otomatis oleh PASMANSABEL — ${tgl()} ${new Date().toLocaleTimeString('id-ID')}*</p>`;
 }
 function downloadLaporanWord(){
@@ -5302,8 +5304,10 @@ async function cekDiagnostikSinkron(){
       const prokerList=Array.isArray(d.proker)?d.proker.map(p=>'• '+(p.judul||'(tanpa judul)')).join('<br>'):'';
       window._lastGSSize=teks.length;
       const pctCek=Math.round(teks.length/BATAS_CLOUD*100);
+      const ttdStatus=d.ttd?`<div class="alert alert-ok" style="margin-top:8px">✅ TTD ADA di cloud</div>`:`<div class="alert alert-warn" style="margin-top:8px">⚠️ TTD TIDAK ADA di cloud — belum pernah berhasil disinkron dari HP manapun.</div>`;
       html=`<div class="alert alert-ok" style="margin-top:10px">✅ Berhasil terhubung ke cloud</div>
       <p style="font-size:11px;color:var(--fg3);margin-top:6px">Waktu respons: ${waktu}ms · Ukuran data: ${teks.length.toLocaleString('id')} / ${BATAS_CLOUD.toLocaleString('id')} karakter (${pctCek}%)${pctCek>=80?' ⚠️ Mendekati/melewati batas!':''}</p>
+      ${ttdStatus}
       <table style="font-size:12px;margin-top:8px;width:100%">${rows}</table>
       ${prokerList?`<div style="font-size:12px;margin-top:8px"><b>Isi proker di cloud saat ini:</b><br>${prokerList}</div>`:'<div style="font-size:12px;margin-top:8px;color:var(--fg3)">Tidak ada data proker di cloud sama sekali.</div>'}`;
     }
@@ -5318,13 +5322,44 @@ function hapusTTD(){
 }
 function buatTTDBaru(){
   openModal(`<div class="modal-title">Buat Tanda Tangan <button class="modal-close" onclick="closeModal()">×</button></div>
-  <p style="font-size:12px;color:var(--fg2);margin-bottom:10px">Tanda tangan di area di bawah ini:</p>
+  <p style="font-size:12px;color:var(--fg2);margin-bottom:10px">Gambar tanda tangan di area di bawah ini (lebih mudah pakai jari di HP):</p>
   <canvas id="ttd-canvas" width="400" height="160" style="background:#fff"></canvas>
   <div style="margin-top:10px;display:flex;gap:8px">
     <button class="btn btn-ghost btn-sm" onclick="clearTTD()">🗑 Hapus</button>
-    <button class="btn btn-primary btn-sm btn-full" onclick="saveTTD(null)">💾 Simpan</button>
-  </div>`);
+    <button class="btn btn-primary btn-sm btn-full" onclick="saveTTD(null)">💾 Simpan Gambar Di Atas</button>
+  </div>
+  <div style="margin:14px 0;text-align:center;font-size:11px;color:var(--fg3)">— atau —</div>
+  <div class="field"><label>Upload Foto Tanda Tangan</label>
+  <p style="font-size:11px;color:var(--fg2);margin-bottom:6px">Kalau susah menggambar pakai mouse di laptop, foto tanda tangan asli di kertas putih lalu upload fotonya di sini.</p>
+  <input type="file" accept="image/*" id="ttd-upload-input" onchange="handleTTDUpload(this)"></div>
+  <div id="ttd-upload-preview"></div>`);
   setTimeout(initTTDCanvas,100);
+}
+function handleTTDUpload(input){
+  const file=input.files&&input.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=function(ev){
+    const img=new Image();
+    img.onload=function(){
+      // Perkecil ke lebar maksimal 500px biar ukuran data tidak terlalu besar
+      // (penting supaya tetap muat saat disinkron ke Google Sheet).
+      const maxW=500;
+      const scale=Math.min(1,maxW/img.width);
+      const w=Math.round(img.width*scale),h=Math.round(img.height*scale);
+      const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+      const ctx=cv.getContext('2d');
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+      ctx.drawImage(img,0,0,w,h);
+      const dataUrl=cv.toDataURL('image/png');
+      const prev=document.getElementById('ttd-upload-preview');
+      if(prev)prev.innerHTML=`<img src="${dataUrl}" style="max-width:100%;max-height:120px;background:#fff;border:1px solid var(--border);border-radius:var(--rr);margin-top:8px"><button class="btn btn-primary btn-sm btn-full" style="margin-top:8px" onclick='saveTTDFromDataUrl(${JSON.stringify(dataUrl)})'>💾 Pakai Foto Ini Sebagai TTD</button>`;
+    };
+    img.src=ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+function saveTTDFromDataUrl(dataUrl){
+  D.ttd=dataUrl;save();closeModal();toast('✅ TTD dari foto tersimpan');
 }
 function renderConfig(){
   const pins=getPins();
