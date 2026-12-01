@@ -967,7 +967,7 @@ function fmtRp(n){return'Rp '+Number(n).toLocaleString('id-ID')}
 // akan tampil kosong di PDF — terutama gambar TTD yang ukurannya lebih besar dari logo.
 function tungguGambarSiap(el){
   const imgs=Array.from(el.querySelectorAll('img'));
-  return Promise.all(imgs.map(img=>{
+  const tungguImg=Promise.all(imgs.map(img=>{
     if(img.complete&&img.naturalWidth>0)return Promise.resolve();
     return new Promise(res=>{
       img.addEventListener('load',res,{once:true});
@@ -975,6 +975,10 @@ function tungguGambarSiap(el){
       setTimeout(res,3000); // jaga-jaga supaya tidak macet kalau satu gambar gagal dimuat
     });
   }));
+  // Tunggu 2 frame render + sedikit jeda tambahan: memberi waktu browser benar-benar
+  // melukis background-image (mis. TTD) sebelum html2canvas mengambil snapshot.
+  const tungguFrame=new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(res,150))));
+  return Promise.all([tungguImg,tungguFrame]);
 }
 function skor(a){return Math.round((a.pb+a.fisik+a.mental+a.disiplin+a.kepemimpinan+a.komunikasi)/6*10)/10}
 function levelPPI(s){
@@ -5026,7 +5030,7 @@ function buildLaporanBodyHTML(){
   <div style="page-break-inside:avoid;break-inside:avoid">
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
-    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:160px;max-height:85px;object-fit:contain;margin-top:10pt">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
+    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p>${D.ttd?`<img src="${D.ttd}" style="max-width:160px;max-height:85px;object-fit:contain;margin:10pt auto 0">`:'<br><br><br><br>'}<p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
