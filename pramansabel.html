@@ -492,7 +492,7 @@ function defD(){return{
   pamong:[], // pasangan pamong: 1 PPS Aktif membimbing maks. 2 Balonpas
   ttd:null, // base64 TTD Pembina
   pins:{},
-  config:{pelatih_komando:false,tahunAktif:26,tahunSenior:25},
+  config:{pelatih_komando:false,tahunAktif:26,tahunSenior:25,nip_pembina:'199406202020121015'},
   _del:{} // daftar id yang sudah dihapus per jenis data (lihat tandaHapus()), supaya
           // sinkronisasi cloud tidak membangkitkan lagi item yang sudah dihapus
 };}
@@ -4583,7 +4583,7 @@ function buildNotulenBodyHTML(){
     <p style="font-size:10pt;color:#555">Dicatat oleh: ${esc(e.dicatatOleh||'-')}</p>
     <hr style="border:none;border-top:1px solid #ccc;margin:12pt 0">`).join('')||'<p>(belum ada notulen)</p>';
   return `<div class="kop"><h1>Notulen Rapat &amp; Evaluasi</h1><p>PASKIBRA MAN 1 Belitung — ${bulan}</p></div>${rows}
-  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br><br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung<br><br><br><br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong></td></tr></table>`;
+  <table class="ttd-tbl"><tr><td>Tanjungpandan, ${tgl()}<br><br><br><br>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung<br><br><br><br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</td></tr></table>`;
 }
 function cetakNotulenPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
@@ -4828,7 +4828,7 @@ B. Saran
 
    _________________________
    Eki Ripan J.R, S.Pd., M.Pd., Gr.
-   NIP. ...................
+   NIP. ${D.config.nip_pembina||'-'}
 
 ================================================================
 *Laporan dibuat otomatis oleh PASMANSABEL*
@@ -4885,7 +4885,7 @@ function buildLaporanBodyHTML(){
     <div class="periode">Bulan ${bulan} Tahun ${tahun}</div>
     <div class="instansi">PASKIBRA MAN 1 BELITUNG</div>
     <div class="alamat">Sekretariat: Jalan Pattimura KM. 3,5 Tanjungpandan Belitung — Kode Pos 33415<br>Telepon (0719) 9301239</div>
-    <div class="penyusun">Disusun oleh:<br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong><br>Pembina PASKIBRA MAN 1 Belitung</div>
+    <div class="penyusun">Disusun oleh:<br><strong>Eki Ripan J.R, S.Pd., M.Pd., Gr.</strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}<br>Pembina PASKIBRA MAN 1 Belitung</div>
   </div>
   <div class="kop">
     <h1>LAPORAN KEGIATAN EKSTRAKULIKULER<br>PASUKAN PENGIBAR BENDERA<br>MAN 1 BELITUNG</h1>
@@ -4943,7 +4943,7 @@ function buildLaporanBodyHTML(){
   <p>Diharapkan seluruh anggota dapat meningkatkan kedisiplinan dan semangat berlatih demi kemajuan Paskibra MAN 1 Belitung dan prestasi di tingkat kabupaten hingga nasional.</p>
   <br><p>Tanjungpandan, ${tgl()}</p>
   <table class="ttd-tbl"><tr>
-    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong></p></td>
+    <td><p>Pembina Ekstrakulikuler Paskibra<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Eki Ripan J.R, S.Pd., M.Pd., Gr.</u></strong>${D.config.nip_pembina?`<br>NIP. ${D.config.nip_pembina}`:''}</p></td>
     <td><p>Kepala Madrasah<br>MAN 1 Belitung</p><br><br><br><br><p><strong><u>Drs. H. Banyamin</u></strong><br>NIP. 196802282003121002</p></td>
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
@@ -5143,7 +5143,17 @@ function renderTTD(){
   <button class="btn btn-warn btn-sm" onclick="hapusTTD()">🗑 Hapus TTD</button>
   <button class="btn btn-blue btn-sm" style="margin-left:8px" onclick="buatTTDBaru()">✍ Buat Ulang</button>`
   :`<div class="card"><p style="font-size:13px;color:var(--fg2);margin-bottom:12px">Belum ada TTD tersimpan.</p></div>
-  <button class="btn btn-primary btn-full" onclick="buatTTDBaru()">✍ Buat Tanda Tangan</button>`}`;
+  <button class="btn btn-primary btn-full" onclick="buatTTDBaru()">✍ Buat Tanda Tangan</button>`}
+  <div class="card" style="margin-top:12px">
+    <div class="card-title">🪪 NIP Pembina</div>
+    <p style="font-size:12px;color:var(--fg2);margin-bottom:10px">NIP ini otomatis dipakai di kolom tanda tangan pada Laporan &amp; Notulen.</p>
+    <div class="field"><label>Nomor Induk Pegawai (NIP)</label><input id="nip-pembina-input" placeholder="contoh: 199406202020121015" value="${esc(D.config.nip_pembina||'')}"></div>
+    <button class="btn btn-primary btn-sm" onclick="simpanNIPPembina()">💾 Simpan NIP</button>
+  </div>`;
+}
+function simpanNIPPembina(){
+  const v=(document.getElementById('nip-pembina-input').value||'').trim();
+  D.config.nip_pembina=v;save();toast('✅ NIP tersimpan');
 }
 const BATAS_CLOUD=BATAS_CLOUD_KIRIM;
 function renderKapasitasCloud(){
