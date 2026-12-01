@@ -608,7 +608,7 @@ document.addEventListener('visibilitychange',()=>{
   // juga supaya data yang baru diinput tidak sempat hilang.
   if(document.visibilityState==='hidden'&&_gsDirty){clearTimeout(_gsPushTimer);_gsDirty=false;saveGS();}
 });
-function load(){try{const s=localStorage.getItem(SK);if(s){const p=JSON.parse(s);const def=defD();D=Object.assign(def,p);D.config=Object.assign(def.config,p.config||{});migrasiAngkatan();}}catch(e){}}
+function load(){try{const s=localStorage.getItem(SK);if(s){const p=JSON.parse(s);const def=defD();const defConfig=def.config;D=Object.assign(def,p);D.config=Object.assign(defConfig,p.config||{});migrasiAngkatan();}}catch(e){}}
 // Migrasi data lama (peran pps25/pps26/pps27/purnasenior & config angkatanAktif/angkatanPurna)
 // ke model baru: cuma 2 peran tetap yang bersirkulasi (pps_aktif, pps_senior).
 // Aman dipanggil berkali-kali — kalau data sudah model baru, tidak ngapa-ngapain.
@@ -750,6 +750,7 @@ async function loadGS(){
     if(d&&!d.error&&d.anggota!==undefined){
       const ttdLama=D.ttd;
       const def=defD();
+      const defConfig=def.config;
       const cloudFull=Object.assign(def,d);
       // PENTING: gabung dengan data lokal yang sedang ada, JANGAN timpa habis.
       // loadGS() dipanggil otomatis di banyak tempat (buka app, pindah layar,
@@ -764,7 +765,7 @@ async function loadGS(){
       keys.forEach(k=>{ if(k!=='_del')merged[k]=mergeField(k,D[k],cloudFull[k],delMerged); });
       merged._del=delMerged;
       D=Object.assign(cloudFull,merged);
-      D.config=Object.assign(def.config,merged.config||{});
+      D.config=Object.assign(defConfig,merged.config||{});
       migrasiAngkatan();
       if(!D.ttd&&ttdLama)D.ttd=ttdLama;
       try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
@@ -4867,6 +4868,7 @@ function buildLaporanStyleCSS(){
   .lap-cetak h3{font-size:12pt;font-weight:bold;margin-top:10pt}
   .lap-cetak p{margin:4pt 0;text-align:justify}
   .lap-cetak table{border-collapse:collapse;width:100%;margin:8pt 0}
+  .lap-cetak tr{page-break-inside:avoid;break-inside:avoid}
   .lap-cetak th{border:1px solid #000;padding:4px 8px;background:#f0f0f0;font-weight:bold}
   .lap-cetak .center{text-align:center}.lap-cetak .kop{text-align:center;border-bottom:3px double #000;padding-bottom:8pt;margin-bottom:16pt}
   .lap-cetak .ttd-tbl{width:100%;margin-top:40pt;table-layout:fixed;border-collapse:collapse}.lap-cetak .ttd-tbl td{width:33.33%;vertical-align:top;text-align:center;padding:0 6pt;word-wrap:break-word}.lap-cetak .ttd-tbl td p{text-align:center}
