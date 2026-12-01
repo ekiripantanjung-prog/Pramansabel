@@ -958,6 +958,21 @@ if(!matchMedia("(prefers-reduced-motion: reduce)").matches)document.addEventList
 },{passive:true});
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function fmtRp(n){return'Rp '+Number(n).toLocaleString('id-ID')}
+// Dipakai sebelum setiap export PDF (Laporan/Notulen): pastikan semua <img> di dalam
+// elemen (logo, TTD digital, dll) sudah selesai dimuat SEBELUM html2canvas memotret
+// halamannya. Tanpa ini, gambar yang belum sempat selesai decode saat potret diambil
+// akan tampil kosong di PDF — terutama gambar TTD yang ukurannya lebih besar dari logo.
+function tungguGambarSiap(el){
+  const imgs=Array.from(el.querySelectorAll('img'));
+  return Promise.all(imgs.map(img=>{
+    if(img.complete&&img.naturalWidth>0)return Promise.resolve();
+    return new Promise(res=>{
+      img.addEventListener('load',res,{once:true});
+      img.addEventListener('error',res,{once:true});
+      setTimeout(res,3000); // jaga-jaga supaya tidak macet kalau satu gambar gagal dimuat
+    });
+  }));
+}
 function skor(a){return Math.round((a.pb+a.fisik+a.mental+a.disiplin+a.kepemimpinan+a.komunikasi)/6*10)/10}
 function levelPPI(s){
   if(s>=4.5)return['🏆 Potensi Nasional','ok'];
@@ -4647,14 +4662,14 @@ function cetakNotulenPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Membuat PDF, mohon tunggu...');
-  html2pdf().set({
+  tungguGambarSiap(wrap).then(()=>html2pdf().set({
     margin:[10,10,10,10],
     filename:`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`,
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
     pagebreak:{mode:['avoid-all','css','legacy']}
-  }).from(wrap).save().then(()=>{
+  }).from(wrap).save()).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
   }).catch(()=>{
@@ -4939,7 +4954,7 @@ function buildLaporanBodyHTML(){
   const prokerRows=dl.prokerBulan.length
     ? dl.prokerBulan.map((p,i)=>`<tr><td style="border:1px solid #000;padding:4px 8px;text-align:center">${i+1}</td><td style="border:1px solid #000;padding:4px 8px">${p.judul}</td><td style="border:1px solid #000;padding:4px 8px">${tgl(p.tgl)}</td><td style="border:1px solid #000;padding:4px 8px;text-align:center">${p.accPembina&&p.accPelatih?'Terlaksana':'Direncanakan'}</td></tr>`).join('')
     : dl.sesiBulan.map((s,i)=>`<tr><td style="border:1px solid #000;padding:4px 8px;text-align:center">${i+1}</td><td style="border:1px solid #000;padding:4px 8px">Latihan Rutin — ${SESI[s.sesi]||'Sesi'}</td><td style="border:1px solid #000;padding:4px 8px">${tgl(s.tgl)}</td><td style="border:1px solid #000;padding:4px 8px;text-align:center">Terlaksana (Hadir ${s.hadir}/${s.total})</td></tr>`).join('');
-  const kasRows=dl.kasBulan.map((k,i)=>`<tr><td style="border:1px solid #000;padding:4px 8px;text-align:center">${i+1}</td><td style="border:1px solid #000;padding:4px 8px">${tgl(k.tgl)}</td><td style="border:1px solid #000;padding:4px 8px">${k.ket}</td><td style="border:1px solid #000;padding:4px 8px;text-align:center">${k.jenis==='masuk'?'Masuk':'Keluar'}</td><td style="border:1px solid #000;padding:4px 8px;text-align:right">${fmtRp(k.nominal)}</td></tr>`).join('');
+  const kasRows=dl.kasBulan.map((k,i)=>`<tr><td style="border:1px solid #000;padding:4px 8px;text-align:center">${i+1}</td><td style="border:1px solid #000;padding:4px 8px">${tgl(k.tgl)}</td><td style="border:1px solid #000;padding:4px 8px">${k.ket}</td><td style="border:1px solid #000;padding:4px 8px;text-align:center">${k.jenis==='masuk'?'Masuk':'Keluar'}</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;white-space:nowrap">${fmtRp(k.nominal)}</td></tr>`).join('');
   return`<div class="cover">
     <img src="${_logoB64}" alt="Logo PASKIBRA">
     <h1>Laporan Kegiatan Ekstrakulikuler</h1>
@@ -4996,10 +5011,10 @@ function buildLaporanBodyHTML(){
   <table><tr><th>No</th><th>Judul Kegiatan</th><th>Tanggal</th><th>Status</th></tr>${prokerRows||'<tr><td colspan="4" class="center">Belum ada kegiatan bulan ini</td></tr>'}</table>
   <h3>H. Anggaran Yang Dikeluarkan (Bulan ${bulan})</h3>
   <table><tr><th>No</th><th>Tanggal</th><th>Keterangan</th><th>Jenis</th><th>Jumlah</th></tr>${kasRows||'<tr><td colspan="5" class="center">Belum ada transaksi bulan ini</td></tr>'}
-  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pemasukan Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold">${fmtRp(masuk)}</td></tr>
-  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pengeluaran Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold">${fmtRp(keluar)}</td></tr>
-  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Selisih Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold">${fmtRp(masuk-keluar)}</td></tr>
-  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Saldo Kas Keseluruhan (s.d. hari ini)</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold">${fmtRp(masukTotal-keluarTotal)}</td></tr></table>
+  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pemasukan Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masuk)}</td></tr>
+  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pengeluaran Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(keluar)}</td></tr>
+  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Selisih Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masuk-keluar)}</td></tr>
+  <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Saldo Kas Keseluruhan (s.d. hari ini)</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masukTotal-keluarTotal)}</td></tr></table>
   <h2>III. PENUTUP</h2>
   <h3>A. Kesimpulan</h3>
   <p>Kegiatan ekstrakulikuler Paskibra MAN 1 Belitung pada Bulan ${bulan} telah berjalan sesuai program yang direncanakan. Jumlah anggota aktif sebanyak ${totalAktif} orang dengan tingkat kehadiran terpantau melalui sistem PASMANSABEL.${melebihi.length?` Terdapat ${melebihi.length} anggota yang melewati batas alfa dan perlu mendapat perhatian lebih.`:''}</p>
@@ -5048,14 +5063,14 @@ function downloadLaporanPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Membuat PDF, mohon tunggu...');
-  html2pdf().set({
+  tungguGambarSiap(wrap).then(()=>html2pdf().set({
     margin:[10,10,10,10],
     filename:`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`,
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
     pagebreak:{mode:['avoid-all','css','legacy']}
-  }).from(wrap).save().then(()=>{
+  }).from(wrap).save()).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
   }).catch(()=>{
@@ -5080,13 +5095,13 @@ function shareNotulenPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Menyiapkan PDF untuk dikirim...');
-  html2pdf().set({
+  tungguGambarSiap(wrap).then(()=>html2pdf().set({
     margin:[10,10,10,10],
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
     pagebreak:{mode:['avoid-all','css','legacy']}
-  }).from(wrap).outputPdf('blob').then(blob=>{
+  }).from(wrap).outputPdf('blob')).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`,'application/pdf','Notulen Rapat & Evaluasi Paskibra');
   }).catch(()=>{document.body.removeChild(outer);toast('❌ Gagal membuat PDF');});
@@ -5111,13 +5126,13 @@ function shareLaporanPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Menyiapkan PDF untuk dikirim...');
-  html2pdf().set({
+  tungguGambarSiap(wrap).then(()=>html2pdf().set({
     margin:[10,10,10,10],
     image:{type:'jpeg',quality:0.95},
     html2canvas:{scale:2,useCORS:true},
     jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
     pagebreak:{mode:['avoid-all','css','legacy']}
-  }).from(wrap).outputPdf('blob').then(blob=>{
+  }).from(wrap).outputPdf('blob')).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`,'application/pdf',`Laporan Paskibra ${bulanNum} ${tahun}`);
   }).catch(()=>{document.body.removeChild(outer);toast('❌ Gagal membuat PDF');});
