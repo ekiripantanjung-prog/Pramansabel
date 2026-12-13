@@ -498,7 +498,7 @@ function defD(){return{
   hasilSimulasi:[],
   izinUlangSimulasi:[],
   tugasPPB:[], // tugas video latihan PBB mandiri selama libur (kiriman Balonpas)
-  pamong:[], // pasangan pamong: 1 PPS Aktif membimbing maks. 2 Balonpas
+  pamong:[], // pasangan pamong: 1 PPS Aktif membimbing maks. 3 Balonpas
   ttd:null, // base64 TTD Pembina
   pins:{},
   config:{pelatih_komando:false,tahunAktif:26,tahunSenior:25,nip_pembina:'199406202020121015'},
@@ -834,8 +834,12 @@ setInterval(async()=>{
     const activeScreen=document.querySelector('.screen.on')?.id?.replace('s-','');
     const sedangMengetik=document.activeElement&&['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
     if(activeScreen==='beranda'&&!sedangMengetik)renderBeranda();
+    // Kiriman dari HP lain langsung terlihat di tab Kegiatan (Proker/Tahunan) tanpa pindah menu,
+    // kecuali sedang mengisi form/jendela terbuka.
+    const modalBuka=document.getElementById('overlay')?.classList.contains('show');
+    if(activeScreen==='kegiatan'&&!sedangMengetik&&!modalBuka&&window._tabKegAktif&&document.getElementById('tab-kegiatan'))renderTabKegiatan(window._tabKegAktif);
   });
-},5000);
+},15000); // 15 detik (dulu 5) supaya hemat kuota HP karena data makin besar
 function showNotif(judul,pesan){
   const el=document.createElement('div');
   el.style.cssText='position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;padding:12px 16px;border-radius:10px;z-index:9999;max-width:90vw;box-shadow:0 4px 20px rgba(0,0,0,0.3);animation:slideDown .3s ease';
@@ -914,7 +918,7 @@ const C={
   tugasPPB_cek:r=>['pps_aktif','pelatih','aspelatih1','aspelatih2','pembina'].includes(r),
   tugasPPB_lihat:r=>C.tugasPPB_cek(r)||['sekretaris','tatib','bendahara'].includes(r),
   // Pamong: pasangan pembimbing — 1 PPS Aktif (angkatan aktif saat ini) membimbing
-  // maksimal 2 Balonpas. Yang berwenang mengatur pasangan: Pembina, Pelatih, Ketua.
+  // maksimal 3 Balonpas. Yang berwenang mengatur pasangan: Pembina, Pelatih, Ketua.
   pamong_edit:r=>['pembina','pelatih','ketua'].includes(r),
 };
 
@@ -1071,12 +1075,41 @@ function goScreen(id){
 // ═══════════════════════════════════════════
 // BERANDA
 // ═══════════════════════════════════════════
+// Muncul bila (a) Juli–Agustus, ada data sebelum 1 Juli, arsip tahun ini belum dilakukan;
+// atau (b) kapan pun penyimpanan cloud sudah terpakai ≥ 70%.
+function pengingatArsipHTML(){
+  if(R!=='pembina')return '';
+  const now=new Date();
+  const thn=now.getMonth()>=6?now.getFullYear():now.getFullYear()-1;
+  const batas=new Date(thn,6,1);
+  const sudah=D.config&&D.config.arsipTerakhir&&D.config.arsipTerakhir>=thn+'-07-01';
+  const tunda=D.config&&D.config.arsipTunda&&D.config.arsipTunda>Date.now();
+  const kat=ARSIP_KATEGORI.filter(c=>c.on).map(c=>c.k);
+  const nLama=kat.reduce((n,k)=>n+(D[k]||[]).filter(x=>{const t=x&&arsipTgl(x);return t&&t<batas;}).length,0);
+  const pakai=Math.round(JSON.stringify(D).length/(typeof BATAS_CLOUD!=='undefined'?BATAS_CLOUD:2000000)*100);
+  let msg='';
+  if(pakai>=70)msg=`⚠️ <b>Penyimpanan cloud sudah terpakai ${pakai}%.</b> Segera arsipkan data lama supaya data baru tetap bisa tersimpan.`;
+  else if(now.getMonth()>=6&&now.getMonth()<=7&&!sudah&&!tunda&&nLama)msg=`🗄️ <b>Waktunya arsip data tahunan!</b> Ada ${nLama} data sebelum 1 Juli ${thn}. Arsipkan & bersihkan supaya aplikasi tetap ringan untuk pengurus baru.`;
+  if(!msg)return '';
+  return`<div class="alert alert-warn" style="margin-bottom:10px;font-size:13px">${msg}
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" onclick="bukaArsip()">Buka Arsip Data →</button>
+      ${pakai<70?`<button class="btn btn-ghost btn-sm" onclick="if(!D.config)D.config={};D.config.arsipTunda=Date.now()+7*864e5;save();renderBeranda()">Ingatkan minggu depan</button>`:''}
+    </div></div>`;
+}
+function bukaArsip(){
+  goScreen('pengaturan');
+  const t=[...document.querySelectorAll('#s-pengaturan .tab')].find(b=>b.textContent.includes('Sinkron'));
+  tabPengaturan('sinkron',t);
+  setTimeout(()=>{hitungArsip();document.getElementById('arsip-batas')?.scrollIntoView({behavior:'smooth',block:'center'});},150);
+}
+
 function renderBeranda(){
   const el=document.getElementById('s-beranda');
   const unreadKom=D.komando.filter(k=>!k.dibaca).length;
   const unreadPng=D.pengumuman.filter(k=>!k.dibaca).length;
 
-  let html='';
+  let html=pengingatArsipHTML();
 
   // Status sinkron — supaya anggota bisa pastikan data sudah terhubung ke cloud
   if(GS_URL){
@@ -1979,20 +2012,27 @@ function renderSesi(si){
 
   let html=`<div class="sec">${sesiNama} — ${tglTampil}${isHariIni?'':' <span style="font-size:11px;color:var(--warn);font-weight:400">(bukan hari ini)</span>'}</div>`;
   if(isEditor){
-    html+=`<div class="card">`;
-    D.anggota.filter(a=>['pps_aktif','pps_senior','balonpas'].includes(a.role)&&a.status==='aktif').forEach(a=>{
+    // Hitung sudah berapa anggota yang benar-benar tercatat untuk sesi & tanggal ini
+    const daftarAbs=D.anggota.filter(a=>['pps_aktif','pps_senior','balonpas'].includes(a.role)&&a.status==='aktif');
+    const nTercatat=daftarAbs.filter(a=>cariRec(a.id)).length;
+    html+=nTercatat>=daftarAbs.length&&daftarAbs.length
+      ?`<div class="alert alert-ok" style="font-size:12px">✅ Tercatat ${nTercatat}/${daftarAbs.length} anggota</div>`
+      :`<div class="alert alert-warn" style="font-size:12px">⚠️ Baru tercatat ${nTercatat}/${daftarAbs.length} anggota. Ubah yang tidak hadir, lalu tekan <b>💾 Simpan Absensi</b> supaya yang Hadir juga tersimpan.</div>`;
+    html+=`<div class="card" id="abs-list">`;
+    daftarAbs.forEach(a=>{
       const rec=cariRec(a.id);
       const v=rec?.status||'hadir';
       html+=`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">
         <div><div style="font-weight:600;font-size:13px">${esc(a.nama)}</div><div style="font-size:11px;color:var(--fg2)">${esc(a.kelas||'-')}</div></div>
-        <select onchange="setAbsensi('${a.id}',${si},'${tglKey}',this.value)" style="padding:4px 8px;border-radius:6px;border:1.5px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px">
+        <select data-aid="${a.id}" onchange="setAbsensi('${a.id}',${si},'${tglKey}',this.value)" style="padding:4px 8px;border-radius:6px;border:1.5px solid var(--border);background:var(--bg);color:var(--fg);font-size:12px">
           <option value="hadir"${v==='hadir'?' selected':''}>Hadir</option>
           <option value="alfa"${v==='alfa'?' selected':''}>Alfa</option>
           <option value="izin"${v==='izin'?' selected':''}>Izin</option>
           <option value="sakit"${v==='sakit'?' selected':''}>Sakit</option>
         </select></div>`;
     });
-    html+=`</div>`;
+    html+=`</div><button class="btn btn-primary btn-full" style="margin-top:10px" onclick="simpanSemuaAbsensi(${si},'${tglKey}','${tglLegacy}')">💾 Simpan Absensi ${sesiNama}</button>
+    <p style="font-size:11px;color:var(--fg2);margin-top:6px">Semua anggota ikut tersimpan, termasuk yang Hadir.</p>`;
   } else if(C.isAnggota(R)||C.isPengurus(R)){
     // Anggota/balonpas/pengurus (Pembina, Pelatih, Ketua, dll) lihat rekap absensi semua (read-only)
     html+=`<div class="card"><div class="card-title" style="font-size:13px">📋 Data Absensi ${sesiNama}</div>`;
@@ -2011,6 +2051,22 @@ function renderSesi(si){
   el.innerHTML=html;
 }
 
+// Simpan status SEMUA anggota di layar sekaligus. Dulu yang dibiarkan "Hadir"
+// tidak pernah tersimpan, sehingga CSV berisi "-" dan rekap kosong.
+function simpanSemuaAbsensi(si,tglKey,tglLegacy){
+  if(!C.absensi_edit(R))return;
+  const sel=[...document.querySelectorAll('#abs-list select[data-aid]')];
+  if(!sel.length)return toast('Tidak ada anggota untuk diabsen');
+  sel.forEach(x=>{
+    const aid=x.dataset.aid,status=x.value;
+    const rec=D.absensi.find(r=>r.anggotaId===aid&&r.sesi===si&&(r.tgl===tglKey||r.tgl===tglLegacy));
+    if(rec)rec.status=status;else D.absensi.push({id:uid(),anggotaId:aid,sesi:si,tgl:tglKey,status});
+  });
+  const alfa={},izin={};
+  D.absensi.forEach(r=>{if(r.status==='alfa')alfa[r.anggotaId]=(alfa[r.anggotaId]||0)+1;if(r.status==='izin')izin[r.anggotaId]=(izin[r.anggotaId]||0)+1;});
+  D.anggota.forEach(a=>{a.totalAlfa=alfa[a.id]||0;a.totalIzin=izin[a.id]||0;});
+  save();toast('✅ Absensi '+SESI[si]+' tersimpan ('+sel.length+' anggota)');renderSesi(si);
+}
 function setAbsensi(aid,si,tgl,status){
   let rec=D.absensi.find(x=>x.anggotaId===aid&&x.sesi===si&&x.tgl===tgl);
   if(rec) rec.status=status;
@@ -2444,12 +2500,13 @@ function downloadTugasPPBCSV(){
 }
 
 // ═══════════════════════════════════════════
-// PAMONG — pasangan pembimbing: 1 PPS Aktif membimbing maksimal 2 Balonpas.
+// PAMONG — pasangan pembimbing: 1 PPS Aktif membimbing maksimal MAKS_BALONPAS (3) Balonpas.
+const MAKS_BALONPAS=3; // ubah angka ini bila batas bimbingan per pamong perlu diganti
 // Atur pasangan: Pembina, Pelatih, Ketua. Dilihat semua peran.
 // ═══════════════════════════════════════════
 function renderPamong(){
   let html=`<div class="sec">🤝 Pamong Balonpas</div>
-  <div style="font-size:12px;color:var(--fg2);margin-bottom:10px">Setiap pasangan terdiri dari 1 PPS Aktif (angkatan ${D.config.tahunAktif}) sebagai pamong yang membimbing maksimal 2 Balonpas.</div>`;
+  <div style="font-size:12px;color:var(--fg2);margin-bottom:10px">Setiap pasangan terdiri dari 1 PPS Aktif (angkatan ${D.config.tahunAktif}) sebagai pamong yang membimbing maksimal ${MAKS_BALONPAS} Balonpas.</div>`;
   if(C.pamong_edit(R)){
     html+=`<button class="btn btn-primary btn-sm" style="margin-bottom:12px" onclick="modalPamong()">+ Buat Pasangan Pamong</button>`;
   }
@@ -2464,7 +2521,7 @@ function renderPamong(){
     html+=`<div class="alert alert-warn" style="margin-bottom:10px">⚠️ ${belumAdaPamong.length} Balonpas belum punya pamong: ${belumAdaPamong.map(a=>esc(a.nama)).join(', ')}</div>`;
   }
   daftar.forEach(p=>{
-    html+=`<div class="item"><div class="item-head"><div><div class="item-title">👤 ${esc(p.pamongNama)}</div><div class="item-sub">Pamong (PPS Aktif ${D.config.tahunAktif})</div></div></div>
+    html+=`<div class="item"><div class="item-head"><div><div class="item-title">👤 ${esc(p.pamongNama)}</div><div class="item-sub">Pamong (PPS Aktif ${D.config.tahunAktif}) · ${(p.balonpasNama||[]).length}/${MAKS_BALONPAS} Balonpas</div></div></div>
     <div style="font-size:13px;margin-top:8px"><strong>Membimbing:</strong> ${(p.balonpasNama||[]).map(n=>esc(n)).join(', ')||'-'}</div>
     ${C.pamong_edit(R)?`<div style="margin-top:8px;display:flex;gap:8px"><button class="btn btn-ghost btn-sm" onclick="modalPamong('${p.id}')">✏️ Edit</button><button class="btn btn-ghost btn-sm" style="color:#ef4444" onclick="hapusPamong('${p.id}')">🗑 Hapus</button></div>`:''}
     </div>`;
@@ -2478,21 +2535,27 @@ function modalPamong(id){
   if(!pamongList.length)return toast('Belum ada data PPS Aktif di daftar Anggota');
   if(!balonpasList.length)return toast('Belum ada data Balonpas di daftar Anggota');
   const optPamong=pamongList.map(a=>`<option value="${esc(a.nama)}"${p&&p.pamongNama===a.nama?' selected':''}>${esc(a.nama)}</option>`).join('');
-  const optBalonpas=(sel)=>`<option value="">— pilih —</option>`+balonpasList.map(a=>`<option value="${esc(a.nama)}"${sel===a.nama?' selected':''}>${esc(a.nama)}</option>`).join('');
+  // Balonpas yang sudah dibimbing pamong LAIN diberi keterangan supaya tidak dobel
+  const dipegang={};D.pamong.forEach(x=>{if(!p||x.id!==p.id)(x.balonpasNama||[]).forEach(n=>dipegang[n]=x.pamongNama);});
+  const optBalonpas=(sel)=>`<option value="">— pilih —</option>`+balonpasList.map(a=>`<option value="${esc(a.nama)}"${sel===a.nama?' selected':''}>${esc(a.nama)}${dipegang[a.nama]?' (sudah dg '+esc(dipegang[a.nama])+')':''}</option>`).join('');
   openModal(`<div class="modal-title">${p?'Edit':'Buat'} Pasangan Pamong <button class="modal-close" onclick="closeModal()">×</button></div>
   <div class="field"><label>Pamong (PPS Aktif)</label><select id="pm-pamong">${optPamong}</select></div>
-  <div class="field"><label>Balonpas 1</label><select id="pm-b1">${optBalonpas(p?.balonpasNama?.[0])}</select></div>
-  <div class="field"><label>Balonpas 2 (opsional)</label><select id="pm-b2">${optBalonpas(p?.balonpasNama?.[1])}</select></div>
+  ${Array.from({length:MAKS_BALONPAS},(_,i)=>`<div class="field"><label>Balonpas ${i+1}${i>0?' (opsional)':''}</label><select class="pm-b">${optBalonpas(p?.balonpasNama?.[i])}</select></div>`).join('')}
   <button class="btn btn-primary btn-full" onclick="simpanPamong('${id||''}')">💾 Simpan Pasangan</button>`);
 }
 function simpanPamong(id){
   const pamongNama=document.getElementById('pm-pamong').value;
-  const b1=document.getElementById('pm-b1').value;
-  const b2=document.getElementById('pm-b2').value;
+  const balonpasNama=[...document.querySelectorAll('.pm-b')].map(x=>x.value).filter(Boolean);
   if(!pamongNama)return toast('Pilih pamong terlebih dahulu');
-  if(!b1&&!b2)return toast('Pilih minimal 1 Balonpas');
-  if(b1&&b2&&b1===b2)return toast('Balonpas 1 dan 2 tidak boleh sama');
-  const balonpasNama=[b1,b2].filter(Boolean);
+  if(!balonpasNama.length)return toast('Pilih minimal 1 Balonpas');
+  if(new Set(balonpasNama).size!==balonpasNama.length)return toast('Balonpas yang dipilih tidak boleh sama');
+  if(balonpasNama.length>MAKS_BALONPAS)return toast('Maksimal '+MAKS_BALONPAS+' Balonpas per pamong');
+  // Pamong yang sama tidak boleh punya dua kartu pasangan
+  const kartuLain=D.pamong.find(x=>x.id!==id&&x.pamongNama===pamongNama);
+  if(kartuLain)return toast('⚠️ '+pamongNama+' sudah punya pasangan. Edit kartu yang sudah ada saja.',4000);
+  // Balonpas yang sudah punya pamong lain → konfirmasi dulu
+  const bentrok=balonpasNama.map(n=>{const x=D.pamong.find(q=>q.id!==id&&(q.balonpasNama||[]).includes(n));return x?n+' (sudah dengan '+x.pamongNama+')':null;}).filter(Boolean);
+  if(bentrok.length&&!confirm('Balonpas berikut sudah punya pamong lain:\n• '+bentrok.join('\n• ')+'\n\nTetap simpan? (Balonpas itu akan punya 2 pamong)'))return;
   if(id){
     const p=D.pamong.find(x=>x.id===id);if(!p)return;
     p.pamongNama=pamongNama;p.balonpasNama=balonpasNama;
@@ -2598,6 +2661,7 @@ function tabKegiatan(t,btn){
   renderTabKegiatan(t);
 }
 function renderTabKegiatan(t){
+  window._tabKegAktif=t;
   const el=document.getElementById('tab-kegiatan');
   if(t==='proker') el.innerHTML=renderProker();
   else if(t==='tahunan') el.innerHTML=renderProkerTahunan();
@@ -2612,6 +2676,11 @@ function renderTabKegiatan(t){
 // PROKER
 function renderProker(){
   let html='';
+  if(R==='pembina'){
+    const tunggu=(D.prokerTahunan||[]).filter(x=>!x.accPembina);
+    const nMasukan=tunggu.reduce((n,x)=>n+((x.catatanPelatih||[]).length),0);
+    if(tunggu.length)html+=`<div class="alert alert-warn" style="margin-bottom:12px;cursor:pointer" onclick="tabKegiatan('tahunan',[...document.querySelectorAll('#s-kegiatan .tab')].find(b=>b.textContent.includes('Tahunan')))">📅 Ada <b>${tunggu.length} Proker Tahunan</b> menunggu persetujuan${nMasukan?` · 💬 ${nMasukan} masukan Pelatih`:''}. <u>Buka tab Tahunan →</u></div>`;
+  }
   if(C.proker_buat(R)){
     html+=`<button class="btn btn-primary btn-sm" style="margin-bottom:12px" onclick="modalProker()">+ Buat Proker</button>
     <button class="btn btn-blue btn-sm" style="margin-bottom:12px;margin-left:8px" onclick="modalProposal()">📄 Buat Proposal</button>`;
@@ -2674,8 +2743,9 @@ function renderProkerTahunan(){
   }
   if(!D.prokerTahunan.length) html+='<div class="alert alert-warn">Belum ada Program Kerja Tahunan.</div>';
   D.prokerTahunan.slice().reverse().forEach(pt=>{
-    const stClass=pt.accPembina&&pt.accPelatih?'badge-ok':pt.accPembina||pt.accPelatih?'badge-warn':'badge-grey';
-    const stLabel=pt.accPembina&&pt.accPelatih?'Disetujui':(pt.accPembina||pt.accPelatih)?'Sebagian':'Menunggu';
+    // Proker Tahunan cukup disetujui Pembina
+    const stClass=pt.accPembina?'badge-ok':'badge-grey';
+    const stLabel=pt.accPembina?'Disetujui':'Menunggu Pembina';
     html+=`<div class="item"><div class="item-head"><div><div class="item-title">${esc(pt.judul)}</div><div class="item-sub">Tahun Ajaran ${esc(pt.tahun)} · ${(pt.items||[]).length} kegiatan</div></div><span class="badge ${stClass}">${stLabel}</span></div>
     ${pt.visi?`<div style="font-size:12px;margin-top:6px"><b>Visi:</b> ${esc(pt.visi)}</div>`:''}
     ${pt.misi?`<div style="font-size:12px;margin-top:4px"><b>Misi:</b> ${esc(pt.misi)}</div>`:''}
@@ -2683,8 +2753,10 @@ function renderProkerTahunan(){
       <tr style="text-align:left;border-bottom:1px solid var(--border)"><th style="padding:4px">Kegiatan</th><th style="padding:4px">Bulan</th><th style="padding:4px">PJ</th></tr>
       ${(pt.items||[]).map(it=>`<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">${esc(it.nama)}</td><td style="padding:4px">${esc(it.bulan||'-')}</td><td style="padding:4px">${esc(it.pj||'-')}</td></tr>`).join('')}
     </table>
+    ${htmlCatatanPelatih(pt)}
     <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-      ${C.proker_acc(R)&&!pt['acc'+((R==='pembina'?'Pembina':'Pelatih'))]?`<button class="btn btn-ok btn-sm" onclick="accProkerTahunan('${pt.id}','${R}')">✓ Setujui</button>`:''}
+      ${PERAN_PELATIH.includes(R)?`<button class="btn btn-blue btn-sm" onclick="modalCatatanPelatih('${pt.id}')">💬 Beri Masukan</button>`:''}
+      ${R==='pembina'&&!pt.accPembina?`<button class="btn btn-ok btn-sm" onclick="accProkerTahunan('${pt.id}','pembina')">✓ Setujui</button>`:''}
       <button class="btn btn-ghost btn-sm" onclick="exportProkerTahunanPDF('${pt.id}')">📄 PDF</button>
       <button class="btn btn-ghost btn-sm" onclick="exportProkerTahunanWord('${pt.id}')">📝 Word</button>
       ${C.proker_buat(R)?`<button class="btn btn-ghost btn-sm" onclick="modalProkerTahunan('${pt.id}')">✏️ Edit</button>`:''}
@@ -2693,6 +2765,46 @@ function renderProkerTahunan(){
   });
   return html;
 }
+// ── Masukan Pelatih untuk Proker Tahunan ──
+// Pelatih & Asisten Pelatih memberi masukan (tidak wajib, tidak menahan
+// persetujuan). Dibaca Pembina sebelum Setujui dan Ketua saat memperbaiki.
+// Disimpan di pt.catatanPelatih = [{id,dari,role,isi,w}].
+const PERAN_PELATIH=['pelatih','aspelatih1','aspelatih2'];
+function htmlCatatanPelatih(pt){
+  const list=pt.catatanPelatih||[];
+  if(!list.length)return PERAN_PELATIH.includes(R)?'':`<div style="font-size:11px;color:var(--fg2);margin-top:8px">💬 Belum ada masukan dari Pelatih.</div>`;
+  return`<div style="margin-top:10px;border-left:3px solid #3b82f6;padding:6px 10px;background:rgba(59,130,246,.08);border-radius:6px">
+    <div style="font-size:12px;font-weight:700;margin-bottom:4px">💬 Masukan Pelatih (${list.length})</div>
+    ${list.map(c=>`<div style="font-size:12px;padding:5px 0;border-top:1px solid var(--border)">
+      <div style="color:var(--fg2);font-size:11px">${esc(c.dari||'-')} · ${tgl(c.w)}
+        ${(c.role===R||R==='pembina')?`<a href="#" class="cp-hapus" style="color:#ef4444;margin-left:6px" onclick="event.preventDefault();hapusCatatanPelatih('${pt.id}','${c.id}')">hapus</a>`:''}</div>
+      <div style="white-space:pre-wrap">${esc(c.isi)}</div></div>`).join('')}
+  </div>`;
+}
+function modalCatatanPelatih(id){
+  const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
+  openModal(`<div class="modal-title">💬 Masukan untuk Proker Tahunan <button class="modal-close" onclick="closeModal()">×</button></div>
+  <p style="font-size:12px;color:var(--fg2);margin-bottom:8px">${esc(pt.judul)} · ${esc(pt.tahun)}<br>Masukan ini dibaca Pembina sebelum menyetujui, dan dibaca Ketua untuk memperbaiki proker. Tidak menahan persetujuan.</p>
+  <div class="field"><label>Masukan / catatan</label><textarea id="cp-isi" rows="5" placeholder="Contoh: Latihan variasi formasi sebaiknya mulai Februari supaya siap untuk LKBB bulan Maret."></textarea></div>
+  <button class="btn btn-primary btn-full" id="cp-kirim" onclick="simpanCatatanPelatih('${id}')">💾 Kirim Masukan</button>`);
+}
+function simpanCatatanPelatih(id){
+  const btn=document.getElementById('cp-kirim');if(btn&&btn.disabled)return;
+  const isi=(document.getElementById('cp-isi')?.value||'').trim();
+  if(isi.length<5)return toast('Tulis masukannya dulu');
+  const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
+  if(btn){btn.disabled=true;btn.textContent='Menyimpan…';}
+  if(!Array.isArray(pt.catatanPelatih))pt.catatanPelatih=[];
+  pt.catatanPelatih.push({id:uid(),dari:RLBL[R],role:R,isi,w:Date.now()});
+  save();closeModal();toast('💬 Masukan terkirim ke Pembina & Ketua');renderTabKegiatan('tahunan');
+}
+function hapusCatatanPelatih(id,cid){
+  const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt||!pt.catatanPelatih)return;
+  if(!confirm('Hapus masukan ini?'))return;
+  pt.catatanPelatih=pt.catatanPelatih.filter(c=>c.id!==cid);
+  save();toast('Masukan dihapus');renderTabKegiatan('tahunan');
+}
+
 let _tahunanEditId=null,_tahunanItems=[];
 function modalProkerTahunan(editId){
   _tahunanEditId=editId||null;
@@ -2703,7 +2815,9 @@ function modalProkerTahunan(editId){
 function bukaModalTahunan(h){
   h=h||{};
   const isEdit=!!_tahunanEditId;
+  const ptAsli=isEdit?D.prokerTahunan.find(x=>x.id===_tahunanEditId):null;
   openModal(`<div class="modal-title">${isEdit?'Edit':'Buat'} Program Kerja Tahunan <button class="modal-close" onclick="closeModal()">×</button></div>
+  ${ptAsli&&(ptAsli.catatanPelatih||[]).length?htmlCatatanPelatih(ptAsli).replace(/<a href[^>]*class="cp-hapus"[^>]*>hapus<\/a>/g,''):''}
   <div class="field"><label>Tahun Ajaran</label><input id="pt-tahun" placeholder="Misal: 2026/2027" value="${esc(h.tahun||'')}"></div>
   <div class="field"><label>Judul</label><input id="pt-judul" placeholder="Program Kerja Tahunan PASKIBRA" value="${esc(h.judul!==undefined?h.judul:'Program Kerja Tahunan PASKIBRA MAN 1 Belitung')}"></div>
   <div class="field"><label>Visi</label><textarea id="pt-visi" placeholder="Visi kepengurusan...">${esc(h.visi||'')}</textarea></div>
@@ -2748,11 +2862,13 @@ function simpanProkerTahunan(){
   const items=ambilBarisTahunanDariForm().filter(it=>it.nama);
   const existing=_tahunanEditId?D.prokerTahunan.find(x=>x.id===_tahunanEditId):null;
   const data=existing?{...existing}:{id:uid(),accPembina:false,accPelatih:false,dibuatOleh:RLBL[R]};
+  const sempatDisetujui=!!(existing&&existing.accPembina);
+  if(sempatDisetujui){data.accPembina=false;data.accPelatih=false;}
   data.tahun=tahun;data.judul=judul;data.visi=document.getElementById('pt-visi').value.trim();data.misi=document.getElementById('pt-misi').value.trim();data.items=items;
   const idx=D.prokerTahunan.findIndex(x=>x.id===data.id);
   if(idx>=0)D.prokerTahunan[idx]=data;else D.prokerTahunan.push(data);
   _tahunanEditId=null;_tahunanItems=[];
-  save();closeModal();toast('Program Kerja Tahunan disimpan');renderTabKegiatan('tahunan');
+  save();closeModal();toast(sempatDisetujui?'Perubahan disimpan — menunggu persetujuan ulang Pembina':'Program Kerja Tahunan disimpan, menunggu persetujuan Pembina');renderTabKegiatan('tahunan');
 }
 function hapusProkerTahunan(id){
   const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
@@ -2762,7 +2878,8 @@ function hapusProkerTahunan(id){
 }
 function accProkerTahunan(id,role){
   const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
-  if(role==='pembina')pt.accPembina=true;else pt.accPelatih=true;
+  if(role!=='pembina')return toast('Proker Tahunan hanya disetujui oleh Pembina');
+  pt.accPembina=true;pt.accPelatih=true; // accPelatih ikut ditandai agar laporan lama menghitungnya disetujui
   save();toast('Program Kerja Tahunan disetujui');renderTabKegiatan('tahunan');
 }
 function _bodyTahunanHTML(pt){
@@ -2773,7 +2890,9 @@ function _bodyTahunanHTML(pt){
   <table style="width:100%;border-collapse:collapse;margin-top:12px" border="1" cellpadding="6">
     <tr style="background:#eee"><th>No</th><th>Nama Kegiatan</th><th>Bulan</th><th>Penanggung Jawab</th></tr>
     ${(pt.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.nama)}</td><td>${esc(it.bulan||'-')}</td><td>${esc(it.pj||'-')}</td></tr>`).join('')}
-  </table>`;
+  </table>
+  ${(pt.catatanPelatih||[]).length?`<p style="margin-top:14px"><b>Masukan Pelatih:</b></p><ul>${pt.catatanPelatih.map(c=>`<li>${esc(c.isi)} <i style="color:#666">(${esc(c.dari||'-')}, ${tgl(c.w)})</i></li>`).join('')}</ul>`:''}
+  <p style="margin-top:14px">Status: ${pt.accPembina?'<b>Disetujui Pembina</b>':'Menunggu persetujuan Pembina'}</p>`;
 }
 function exportProkerTahunanPDF(id){
   const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
@@ -4924,7 +5043,9 @@ B. Saran
     <button class="btn btn-blue btn-sm" onclick="salinLaporan()">\ud83d\udccb Salin Teks</button>
     <button class="wa-btn" style="margin:0" onclick="shareWA(getLapTeks())">\ud83d\udce4 Bagikan Teks ke WA</button>
   </div>
-  <div class="card" style="overflow-x:auto"><pre style="font-size:11px;white-space:pre-wrap;line-height:1.75;font-family:'Courier New',monospace">${esc(lapTeks)}</pre></div>`;
+  <div class="alert alert-ok" style="font-size:12px">👁 Pratinjau di bawah ini <b>sama persis</b> dengan hasil cetak PDF & Word. Semua data yang terisi di aplikasi bulan ini (absensi, izin, kedisiplinan, Proker Tahunan, pamong, Tugas PBB, pemetaan, samapta, simulasi, lomba, notulen, agenda, keuangan) otomatis masuk.</div>
+  <div class="card" style="overflow-x:auto;background:#fff;padding:0"><style>${buildLaporanStyleCSS()} #lap-pratinjau .lap-cetak{padding:12px;font-size:10.5pt} #lap-pratinjau .cover{min-height:auto!important;page-break-after:auto}</style><div id="lap-pratinjau"><div class="lap-cetak">${buildLaporanBodyHTML()}</div></div></div>
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--fg2)">Versi teks (untuk disalin/WA)</summary><div class="card" style="overflow-x:auto"><pre style="font-size:11px;white-space:pre-wrap;line-height:1.75;font-family:'Courier New',monospace">${esc(lapTeks)}</pre></div></details>`;
 }
 function buildLaporanStyleCSS(){
   // PENTING: semua aturan di-scope ke .lap-cetak supaya tidak bocor ke tampilan aplikasi yang sedang aktif
@@ -4947,9 +5068,80 @@ function buildLaporanStyleCSS(){
   .lap-cetak .cover .alamat{font-size:10pt;margin-top:4pt;color:#333}
   .lap-cetak .cover .penyusun{margin-top:34pt;font-size:11pt;line-height:1.6}`;
 }
+
+// ═══════════════════════════════════════════
+// BAGIAN TAMBAHAN LAPORAN PEMBINA — semua data yang terisi di aplikasi pada
+// bulan laporan ikut tercetak (PDF & Word). Bagian yang kosong tidak ditampilkan,
+// kecuali Absensi. Huruf sub-bagian diberi otomatis mulai dari H.
+// ═══════════════════════════════════════════
+function laporanBagianTambahan(ym,bulan){
+  const t=(v)=>{const d=tanggalKeDate(v);return d?tgl(d.getTime()):'-';};
+  const e=(v)=>esc(v==null?'':String(v));
+  // Gaya garis ditulis langsung di tiap sel supaya tetap rapi di Word maupun PDF
+  const tdS='border:1px solid #000;padding:4px 6px;vertical-align:top';
+  const tbl=(kol,rows)=>`<table style="width:100%;border-collapse:collapse;margin:4pt 0 8pt"><tr>${kol.map(k=>`<th style="${tdS};background:#e8e8e8;text-align:center">${k}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td style="${tdS}${i===0?';text-align:center;width:28px':''}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+  const bag=[];
+  // 1. Absensi per sesi
+  const sesi={};
+  D.absensi.forEach(x=>{if(!dalamBulan(x.tgl,ym))return;const d=tanggalKeDate(x.tgl);const k=d.toDateString()+'|'+x.sesi;
+    if(!sesi[k])sesi[k]={d,sesi:x.sesi,hadir:0,izin:0,sakit:0,alfa:0};if(sesi[k][x.status]!==undefined)sesi[k][x.status]++;});
+  const sesiArr=Object.values(sesi).sort((a,b)=>a.d-b.d);
+  const dl=dataLaporanBulan(ym);
+  bag.push({j:`Rekap Absensi per Sesi (Bulan ${bulan})`,h:sesiArr.length
+    ?tbl(['No','Tanggal','Sesi','Hadir','Izin','Sakit','Alfa','Jumlah'],sesiArr.map((x,i)=>[i+1,tgl(x.d.getTime()),e(SESI[x.sesi]||'-'),x.hadir,x.izin,x.sakit,x.alfa,x.hadir+x.izin+x.sakit+x.alfa]))
+      +`<p>Anggota dengan alfa ≥ 3 kali bulan ini: <strong>${dl.melebihiBulan.length} orang</strong>${dl.melebihiBulan.length?' — '+dl.melebihiBulan.map(a=>e(a.nama)+' ('+a.alfaBulanIni+'x)').join(', '):''}.</p>`
+    :'<p>Belum ada absensi yang tersimpan bulan ini.</p>'});
+  // 2. Izin
+  const izin=(D.izin||[]).filter(x=>dalamBulan(x.tgl,ym));
+  if(izin.length)bag.push({j:`Izin Anggota (Bulan ${bulan})`,h:tbl(['No','Tanggal','Nama','Sesi','Alasan','Status'],izin.map((x,i)=>[i+1,t(x.tgl),e(x.nama),e(SESI[x.sesi]||'-'),e(x.alasan),e(x.status||'-')]))});
+  // 3. Pelanggaran & Pembinaan Khusus
+  const pel=dl.pelanggaranBulan;const pk=(D.pembinaanKhusus||[]).filter(x=>x.status==='aktif');
+  if(pel.length||pk.length)bag.push({j:`Kedisiplinan: Pelanggaran & Pembinaan Khusus`,h:
+    (pel.length?`<p><strong>Catatan pelanggaran bulan ini (${pel.length}):</strong></p>`+tbl(['No','Tanggal','Nama','Jenis','Poin','Tindakan','Status'],pel.map((x,i)=>[i+1,t(x.tgl),e(x.nama),e(x.jenis),e(x.poin),e(x.tindakan||'-'),e(x.status||'-')])):'<p>Tidak ada catatan pelanggaran bulan ini.</p>')
+    +(pk.length?`<p><strong>Anggota dalam Pembinaan Khusus (${pk.length}):</strong></p>`+tbl(['No','Nama','Alasan','Sejak','Tindak Lanjut'],pk.map((x,i)=>[i+1,e(x.nama),e(x.alasanMasuk),t(x.waktuMasuk),(x.tindakLanjut||[]).length+' kali'])):'')});
+  // 4. Proker Tahunan
+  const singkat=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][Number(ym.split('-')[1])-1];
+  const pts=D.prokerTahunan||[];
+  if(pts.length)bag.push({j:`Program Kerja Tahunan`,h:pts.map(pt=>{
+    const bulanIni=(pt.items||[]).filter(it=>it.bulan===singkat);
+    return`<p><strong>${e(pt.judul)}</strong> — Tahun Ajaran ${e(pt.tahun)} · ${(pt.items||[]).length} kegiatan · Status: <strong>${pt.accPembina?'Disetujui Pembina':'Menunggu persetujuan Pembina'}</strong></p>`
+      +(bulanIni.length?`<p>Kegiatan yang direncanakan bulan ${e(singkat)}:</p>`+tbl(['No','Kegiatan','Penanggung Jawab'],bulanIni.map((it,i)=>[i+1,e(it.nama),e(it.pj||'-')])):`<p>Tidak ada kegiatan Proker Tahunan yang dijadwalkan bulan ${e(singkat)}.</p>`)
+      +((pt.catatanPelatih||[]).length?`<p>Masukan Pelatih: ${pt.catatanPelatih.map(c=>'"'+e(c.isi)+'" ('+e(c.dari||'-')+')').join('; ')}</p>`:'');}).join('')});
+  // 5. Pamong
+  const pm=D.pamong||[];
+  if(pm.length)bag.push({j:`Pamong Balonpas`,h:tbl(['No','Pamong (PPS Aktif)','Balonpas yang Dibimbing','Jumlah'],pm.map((x,i)=>[i+1,e(x.pamongNama),(x.balonpasNama||[]).map(e).join(', ')||'-',(x.balonpasNama||[]).length]))});
+  // 6. Tugas PBB
+  const tg=(D.tugasPPB||[]).filter(x=>dalamBulan(x.tglKirim,ym));
+  if(tg.length)bag.push({j:`Tugas Video Latihan PBB (Bulan ${bulan})`,h:tbl(['No','Tanggal','Nama','Judul','Status','Catatan'],tg.map((x,i)=>[i+1,t(x.tglKirim),e(x.nama),e(x.judul||'-'),x.status==='dicek'?'Sudah dicek'+(x.dicekOleh?' ('+e(x.dicekOleh)+')':''):'Belum dicek',e(x.catatanPemeriksa||x.catatan||'-')]))});
+  // 7. Pemetaan & Samapta
+  const sm=(D.samapta||[]).filter(x=>dalamBulan(x.tgl,ym));
+  if((D.pemetaan||[]).length||sm.length){
+    let h='';
+    if((D.pemetaan||[]).length){const lm=samaptaLatestMap();
+      h+=tbl(['No','Nama','Skor','Tingkat'],D.pemetaan.map(p=>({p,...skorGabungan(p,lm)})).sort((a,b)=>b.s-a.s).map((r,i)=>[i+1,e(r.p.nama),r.s+'/5.0',e(levelPPI(r.s)[0])]));}
+    if(sm.length)h+=`<p><strong>Tes Samapta bulan ini:</strong></p>`+tbl(['No','Tanggal','Nama','Push Up','Sit Up','Shuttle Run'],sm.map((x,i)=>[i+1,t(x.tgl),e(x.nama),e(x.pushup??'-'),e(x.situp??'-'),e(x.shuttle??'-')]));
+    bag.push({j:`Pemetaan Kemampuan & Samapta`,h});
+  }
+  // 8. Simulasi TIU & TWK
+  const hs=(D.hasilSimulasi||[]).filter(x=>dalamBulan(x.waktu,ym));
+  if(hs.length)bag.push({j:`Hasil Simulasi TIU & TWK (Bulan ${bulan})`,h:tbl(['No','Tanggal','Nama','Paket','TIU','TWK','Skor'],hs.sort((a,b)=>b.skorTotal-a.skorTotal).map((x,i)=>{const pk=(D.paketSoal||[]).find(q=>q.id===x.paketId);return[i+1,t(x.waktu),e(x.nama),e(pk?.judul||pk?.nama||'-'),x.tiuBenar+'/'+x.totalTiu,x.twkBenar+'/'+x.totalTwk,e(x.skorTotal)];}))});
+  // 9. Lomba
+  if(dl.lombaBulan.length)bag.push({j:`Lomba & Kegiatan Eksternal (Bulan ${bulan})`,h:tbl(['No','Tanggal','Nama Lomba','Tempat','Kategori','Peserta','Status'],dl.lombaBulan.map((l,i)=>[i+1,t(l.tgl),e(l.nama),e(l.tempat||'-'),e(l.kat||'-'),(l.peserta||[]).length+' orang',e(l.hasil||({upcoming:'Akan datang',selesai:'Selesai'}[l.status])||l.status||'-')]))});
+  // 10. Evaluasi / Notulen
+  const ev=(D.evaluasi||[]).filter(x=>dalamBulan(x.tgl,ym));
+  if(ev.length)bag.push({j:`Evaluasi & Notulen Rapat (Bulan ${bulan})`,h:ev.map((x,i)=>`<p><strong>${i+1}. ${e(x.judul)}</strong> — ${t(x.tgl)}${x.sesi!=null&&SESI[x.sesi]?' · '+e(SESI[x.sesi]):''}<br>${e(x.isi).replace(/\n/g,'<br>')}</p>`).join('')});
+  // 11. Agenda & komunikasi
+  const ag=(D.agenda||[]).filter(x=>dalamBulan(x.tgl,ym));
+  const nKom=(D.komando||[]).filter(x=>dalamBulan(x.tgl,ym)).length,nPng=(D.pengumuman||[]).filter(x=>dalamBulan(x.tgl,ym)).length;
+  if(ag.length||nKom||nPng)bag.push({j:`Agenda & Komunikasi (Bulan ${bulan})`,h:
+    (ag.length?tbl(['No','Tanggal','Kegiatan','Waktu','Tempat'],ag.map((x,i)=>[i+1,t(x.tgl),e(x.judul),e(x.waktu||'-'),e(x.tempat||'-')])):'')
+    +`<p>Komando dikirim: <strong>${nKom}</strong> · Pengumuman dikirim: <strong>${nPng}</strong></p>`});
+  return bag;
+}
 function buildLaporanBodyHTML(){
   const ym=_laporanBulan;
   const dl=dataLaporanBulan(ym);
+  const _bagTambah=laporanBagianTambahan(ym,labelBulanYM(ym));
   const masuk=dl.masuk,keluar=dl.keluar;
   const masukTotal=D.kas.filter(k=>k.jenis==='masuk').reduce((s,k)=>s+k.nominal,0);
   const keluarTotal=D.kas.filter(k=>k.jenis==='keluar').reduce((s,k)=>s+k.nominal,0);
@@ -5016,7 +5208,8 @@ function buildLaporanBodyHTML(){
   <tr><td class="center">5</td><td>Perlengkapan PBB</td><td class="center">1 set</td><td>Baik</td></tr></table></div>
   <h3>G. Materi dan Uraian Kegiatan (Bulan ${bulan})</h3>
   <table><tr><th>No</th><th>Judul Kegiatan</th><th>Tanggal</th><th>Status</th></tr>${prokerRows||'<tr><td colspan="4" class="center">Belum ada kegiatan bulan ini</td></tr>'}</table>
-  <div style="page-break-inside:avoid;break-inside:avoid"><h3>H. Anggaran Yang Dikeluarkan (Bulan ${bulan})</h3>
+  ${_bagTambah.map((b,i)=>`<h3>${String.fromCharCode(72+i)}. ${b.j}</h3>${b.h}`).join('')}
+  <div style="page-break-inside:avoid;break-inside:avoid"><h3>${String.fromCharCode(72+_bagTambah.length)}. Anggaran Yang Dikeluarkan (Bulan ${bulan})</h3>
   <table><tr><th>No</th><th>Tanggal</th><th>Keterangan</th><th>Jenis</th><th>Jumlah</th></tr>${kasRows||'<tr><td colspan="5" class="center">Belum ada transaksi bulan ini</td></tr>'}
   <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pemasukan Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(masuk)}</td></tr>
   <tr><td colspan="4" style="border:1px solid #000;padding:4px 8px;font-weight:bold">Pengeluaran Bulan Ini</td><td style="border:1px solid #000;padding:4px 8px;text-align:right;font-weight:bold;white-space:nowrap">${fmtRp(keluar)}</td></tr>
@@ -5160,6 +5353,7 @@ function renderPengaturan(){
   const el=document.getElementById('s-pengaturan');
   let html=`<div class="tabs">
     <button class="tab on" onclick="tabPengaturan('info',this)">Info</button>
+    <button class="tab" onclick="tabPengaturan('panduan',this)">📖 Panduan</button>
     ${C.ttd(R)?`<button class="tab" onclick="tabPengaturan('ttd',this)">TTD</button>`:''}
     ${R==='pembina'?`<button class="tab" onclick="tabPengaturan('config',this)">Konfigurasi</button>`:''}
     <button class="tab" onclick="tabPengaturan('sinkron',this)">☁️ Sinkron</button>
@@ -5176,6 +5370,7 @@ function tabPengaturan(t,btn){
 function renderTabPengaturan(t){
   const el=document.getElementById('tab-pengaturan');
   if(t==='info') el.innerHTML=renderInfoPengaturan();
+  else if(t==='panduan') el.innerHTML=renderPanduan();
   else if(t==='ttd') el.innerHTML=renderTTD();
   else if(t==='config') el.innerHTML=renderConfig();
   else if(t==='sinkron') el.innerHTML=renderSinkron();
@@ -5205,6 +5400,176 @@ function renderNotifikasi(){
   }
   return html;
 }
+// ═══════════════════════════════════════════
+// 📖 PANDUAN PENGGUNAAN (di dalam aplikasi) — dibaca semua peran.
+// Isi disusun per bagian; tiap bagian boleh diberi daftar `peran` supaya tombol
+// "Bagian untuk peran saya" bisa menyaring. Perbarui di sini setiap ada fitur baru.
+// ═══════════════════════════════════════════
+const PANDUAN_UPDATE='13 Desember 2026';
+const PANDUAN=[
+{id:'tentang',ikon:'🇮🇩',judul:'Apa itu PASMANSABEL?',isi:`
+<p>PASMANSABEL adalah aplikasi untuk mengatur semua kegiatan PASKIBRA MAN 1 Belitung: absensi, izin, komando, pengumuman, proker, keuangan, sampai laporan. Bisa dibuka lewat HP atau laptop <b>tanpa install</b>, cukup lewat browser (Chrome/Safari).</p>
+<p><b>Link aplikasi:</b><br><span class="pd-kode">https://ekiripantanjung-prog.github.io/Pramansabel/pramansabel.html</span></p>
+<div class="pd-tip">💡 Di Chrome HP, tekan titik tiga ⋮ → <b>Tambahkan ke Layar Utama</b>, supaya aplikasi muncul seperti ikon biasa.</div>
+<div class="pd-tip">🔄 Nomor versi tertulis di bagian paling bawah aplikasi. Kalau Pembina mengumumkan versi baru tapi di HP belum berubah, tutup aplikasi lalu buka lagi (atau tunggu ±10 menit).</div>`},
+
+{id:'login',ikon:'🔑',judul:'Cara Masuk (Login)',isi:`
+<ol><li>Buka link aplikasi.</li><li>Pilih peran kamu (Pembina, Pelatih, Ketua PPS, Sekretaris, Bendahara, TATIB, PPS Angkatan, Balonpas, dll).</li>
+<li>Masukkan PIN dari pengurus bila diminta.</li><li>Kamu langsung masuk ke Beranda. Tekan <b>Keluar</b> di pojok kanan atas untuk ganti peran.</li></ol>
+<div class="pd-warn">⚠️ Jangan bagikan PIN ke orang lain. Semua yang kamu isi tercatat atas nama peranmu.</div>`},
+
+{id:'beranda',ikon:'🏠',judul:'Beranda',isi:`
+<ul><li><b>☁️ Sinkron terakhir & Tarik Data</b> — jam data terakhir diperbarui. Tekan <b>Tarik Data</b> kalau ingin data terbaru sekarang juga.</li>
+<li><b>⚡ Komando Cepat</b> — perintah penting dari Pembina (atau Pelatih bila diizinkan). Setelah membaca, tekan <b>👍 Tandai Respon</b> supaya Pembina tahu kamu sudah membaca.</li>
+<li><b>📅 Agenda</b> — kegiatan yang akan datang.</li><li><b>📢 Pengumuman</b> — info umum dari Pembina, Pelatih, Ketua, atau Sekretaris.</li></ul>
+<div class="pd-tip">📤 Notifikasi muncul saat aplikasi dibuka. Komando penting tetap dibagikan ke grup WhatsApp, jadi tetap pantau grup WA.</div>`},
+
+{id:'absensi',ikon:'📋',judul:'Absensi',peran:['sekretaris','pembina','pelatih','ketua','pps_aktif','pps_senior','balonpas'],isi:`
+<p><b>Sekretaris</b> (yang mengisi):</p>
+<ol><li>Menu <b>Anggota → Absensi</b>.</li><li>Pilih <b>📅 tanggal</b> latihan (bisa tanggal kemarin bila terlambat mengisi).</li>
+<li>Pilih tab sesi: <b>Rabu Kumpul / Kamis Sore / Sabtu Latihan</b>.</li><li>Biarkan yang hadir tetap <b>Hadir</b>; ubah yang tidak hadir menjadi <b>Izin / Sakit / Alfa</b>.</li>
+<li>Tekan <b>💾 Simpan Absensi</b>. Pastikan muncul tulisan hijau <b>✅ Tercatat …/… anggota</b>.</li></ol>
+<div class="pd-warn">⚠️ Wajib tekan <b>💾 Simpan Absensi</b> setiap selesai absen. Kalau tidak, anggota yang Hadir tidak tersimpan dan rekap jadi kosong.</div>
+<p><b>Peran lain</b> hanya bisa melihat hasil absensi (pilih tanggal & sesi). File CSV bisa diunduh lewat tombol <b>📥 Download CSV</b>.</p>`},
+
+{id:'izin',ikon:'✉️',judul:'Izin',isi:`
+<p>Menu <b>Anggota → Izin</b>. Tulis alasan dan lampirkan foto bukti.</p>
+<div class="pd-warn">⛔ <b>Balonpas, PPS Aktif, dan PPS Senior</b>: izin hanya bisa diajukan pada <b>hari Rabu</b>, dan keputusan akhir oleh <b>Pembina</b>. Alur Balonpas: Balonpas mengajukan → diteruskan Pengurus Inti → Pembina menyetujui/menolak.</div>`},
+
+{id:'rekap',ikon:'⚠️',judul:'Rekap Anggota & Pembinaan Khusus',isi:`
+<ul><li><b>Anggota → Rekap</b> menampilkan anggota yang sudah <b>3 kali Alfa atau lebih</b> dan statistik kehadiran.</li>
+<li><b>Pembinaan Khusus</b> berisi anggota yang pelanggarannya berat. Dikelola Pembina, Pelatih, dan TATIB. Setelah selesai dibina, riwayatnya tersimpan di arsip.</li></ul>`},
+
+{id:'pamong',ikon:'🤝',judul:'Pamong Balonpas',peran:['pembina','pelatih','ketua','pps_aktif','balonpas'],isi:`
+<p>Setiap <b>1 PPS Aktif</b> menjadi pamong yang membimbing <b>maksimal 3 Balonpas</b>. Lihat di <b>Anggota → Pamong</b>.</p>
+<ul><li><b>Pembina, Pelatih, Ketua</b> yang mengatur pasangan: tekan <b>+ Buat Pasangan Pamong</b>, pilih PPS, lalu pilih Balonpas 1–3.</li>
+<li>Mau menambah Balonpas ke pamong yang sudah ada? Tekan <b>✏️ Edit</b> pada kartunya, jangan buat kartu baru.</li>
+<li>Balonpas yang sudah punya pamong diberi tanda <i>(sudah dg …)</i> supaya tidak dobel.</li>
+<li>Kotak kuning menunjukkan Balonpas yang <b>belum punya pamong</b>.</li></ul>`},
+
+{id:'tugasppb',ikon:'🎥',judul:'Tugas PBB (video latihan)',peran:['balonpas','pps_aktif','pelatih','aspelatih1','aspelatih2','pembina','sekretaris','tatib','bendahara'],isi:`
+<ol><li><b>Balonpas</b> merekam latihan PBB mandiri, mengunggah ke <b>Google Drive</b>, lalu mengatur akses link menjadi <b>"Siapa saja yang memiliki link"</b>.</li>
+<li>Menu <b>Anggota → Tugas PBB</b> → tempel link → kirim.</li>
+<li><b>PPS Aktif, Pelatih, Asisten Pelatih, Pembina</b> memeriksa, menandai sudah dicek, dan memberi catatan.</li></ol>`},
+
+{id:'proker',ikon:'📝',judul:'Proker (per kegiatan)',peran:['ketua','pembina','pelatih'],isi:`
+<ol><li><b>Ketua PPS</b>: menu <b>Kegiatan → Proker → + Buat Proker</b>. Isi judul, tanggal, jenis, dan isi kegiatan. Tekan Simpan <b>sekali saja</b>.</li>
+<li><b>Pembina dan Pelatih</b> menyetujui (TTD).</li><li>Bisa dibagikan lewat tombol <b>Share ke WA</b>, dan ada <b>Rekomendasi Kegiatan</b> sebagai ide latihan.</li></ol>
+<div class="pd-tip">Salah input? Ketua/Pembina bisa menekan <b>🗑 Hapus</b>, lalu buat ulang.</div>`},
+
+{id:'tahunan',ikon:'📅',judul:'Proker Tahunan (1 tahun masa bakti)',peran:['ketua','pembina','pelatih','aspelatih1','aspelatih2'],isi:`
+<p><b>Ketua PPS</b>:</p>
+<ol><li>Menu <b>Kegiatan → tab Tahunan → + Buat Proker Tahunan</b>.</li><li>Isi Tahun Ajaran (mis. 2026/2027), judul, visi, misi.</li>
+<li>Isi <b>Daftar Kegiatan Setahun</b>: nama kegiatan, bulan, penanggung jawab. Tekan <b>+ Tambah Kegiatan</b> untuk baris baru.</li>
+<li>Tekan <b>💾 Simpan</b>. Status menjadi <b>Menunggu Pembina</b>.</li></ol>
+<p><b>Pelatih & Asisten Pelatih</b>: tekan <b>💬 Beri Masukan</b> untuk memberi saran. Masukan tidak menahan persetujuan.</p>
+<p><b>Pembina</b>: baca proker dan masukan Pelatih, lalu tekan <b>✓ Setujui</b>. Status menjadi <b>Disetujui</b>. Di tab Proker muncul pengingat bila ada Proker Tahunan yang menunggu.</p>
+<div class="pd-warn">⚠️ Jangan membuat Proker Tahunan baru kalau yang lama masih ada — tekan <b>✏️ Edit</b>. Proker yang diubah setelah disetujui akan kembali <b>Menunggu Pembina</b>.</div>
+<p>Proker bisa diunduh sebagai <b>📄 PDF</b> atau <b>📝 Word</b> (sudah memuat masukan Pelatih dan status persetujuan).</p>`},
+
+{id:'kegiatanlain',ikon:'🏅',judul:'TATIB, Lomba, Pemetaan, Samapta, Simulasi, Share',isi:`
+<ul><li><b>TATIB</b> — semua anggota bisa melaporkan pelanggaran dengan foto bukti. TATIB memverifikasi dan meneruskan ke Pembina.</li>
+<li><b>Lomba</b> — info lomba dan peserta yang mewakili.</li>
+<li><b>Pemetaan</b> — penilaian kemampuan Balonpas (PBB, fisik, mental, disiplin, komunikasi, kepemimpinan) oleh Pelatih/Pembina/PPS.</li>
+<li><b>Samapta</b> — catatan perkembangan kesegaran jasmani Balonpas/Capas.</li>
+<li><b>Simulasi</b> — latihan tes <b>TIU & TWK</b> untuk persiapan seleksi PPI. Paket soal dibuat Pembina, Pelatih, PPS Aktif, dan Purna; semua anggota boleh mengerjakan. Nilai 0–100.</li>
+<li><b>Share</b> — kumpulan materi dan informasi PASKIBRA.</li></ul>
+<div class="pd-tip">📷 Foto yang diunggah otomatis dikecilkan supaya tidak memberatkan HP dan penyimpanan.</div>`},
+
+{id:'laporan',ikon:'📊',judul:'Laporan, Keuangan & Rekap',isi:`
+<ul><li><b>Keuangan</b> — semua bisa melihat kas masuk/keluar. Hanya <b>Bendahara</b> yang mencatat transaksi.</li>
+<li><b>Evaluasi</b> — notulen rapat/evaluasi oleh Pembina, Pelatih, atau Sekretaris.</li>
+<li><b>Laporan</b> (Pembina, Pelatih, Ketua) — pilih bulan, lalu unduh <b>Word</b> atau <b>PDF</b>. Laporan otomatis memuat <b>semua data yang terisi bulan itu</b>: absensi per sesi, izin, pelanggaran & pembinaan khusus, Proker & Proker Tahunan (dengan masukan Pelatih), pamong, Tugas PBB, pemetaan & samapta, simulasi TIU/TWK, lomba, notulen, agenda, dan keuangan. <b>Pratinjau di layar sama persis dengan hasil cetak.</b></li>
+<li><b>📊 Rekap Periode</b> — pilih jenis data (Absensi, Pelanggaran, Keuangan, atau Gabungan) dan rentang tanggal, lalu unduh <b>PDF, Excel, atau Word</b>.</li></ul>`},
+
+{id:'lainnya',ikon:'⚙️',judul:'Menu Lainnya',isi:`
+<ul><li><b>Info</b> — tentang aplikasi.</li><li><b>📖 Panduan</b> — halaman ini.</li>
+<li><b>TTD</b> — tanda tangan digital Pembina untuk dokumen resmi.</li><li><b>Konfigurasi</b> — PIN tiap peran dan pengaturan lain (khusus Pembina).</li>
+<li><b>☁️ Sinkron</b> — menghubungkan aplikasi ke Google Sheet supaya data sama di semua HP. Data tersinkron otomatis; tombol di sana dipakai hanya kalau ada masalah:
+<br>⬇️ <b>Ambil dari Cloud</b> — kalau data terbaru belum muncul di HP-mu.
+<br>⬆️ <b>Simpan ke Cloud</b> — kalau data yang kamu isi belum muncul di HP orang lain.
+<br>🔍 <b>Cek Status Sinkron</b> — screenshot hasilnya bila perlu dilaporkan.</li>
+<li><b>🔔 Notifikasi</b> — pengaturan notifikasi HP.</li></ul>`},
+
+{id:'arsip',ikon:'🗄️',judul:'Arsip Data Tahunan (khusus Pembina)',peran:['pembina'],isi:`
+<p>Lakukan <b>setahun sekali saat serah terima jabatan (Juli)</b> supaya aplikasi tetap ringan. Bulan Juli akan muncul <b>pengingat kuning di Beranda</b>.</p>
+<ol><li><b>Lainnya → Sinkron</b>, gulir ke paling bawah → <b>🗄️ Arsip & Bersihkan Data Lama</b>.</li>
+<li>Tanggal batas biarkan <b>1 Juli</b> (otomatis).</li><li>Tekan <b>1️⃣ Hitung data lama</b>.</li>
+<li>Tekan <b>2️⃣ Unduh Arsip</b> → 2 file terunduh (Excel rekap & cadangan .json). <b>Simpan di Google Drive.</b></li>
+<li>Tekan <b>3️⃣ Hapus Data Lama</b> → ketik <b>HAPUS</b> → OK.</li></ol>
+<div class="pd-tip">Saldo kas tidak berubah (dibawa menjadi "Saldo awal"). Data anggota, adat, info, pamong, dan Proker Tahunan tidak dihapus.</div>`},
+
+{id:'perperan',ikon:'👤',judul:'Ringkasan Tugas per Peran',isi:`
+<table class="pd-tabel"><tr><th>Peran</th><th>Tugas utama di aplikasi</th></tr>
+<tr><td>🎖 Pembina</td><td>Kirim komando, setujui proker & Proker Tahunan, setujui izin, atur pamong, TTD, konfigurasi, arsip tahunan.</td></tr>
+<tr><td>🏃 Pelatih & 👟 Aspel</td><td>Setujui proker (Pelatih), beri masukan Proker Tahunan, pemetaan & samapta, periksa Tugas PBB, atur pamong (Pelatih).</td></tr>
+<tr><td>⭐ Ketua PPS</td><td>Buat proker & Proker Tahunan, atur pamong, kelola anggota, buat pengumuman & agenda.</td></tr>
+<tr><td>📋 Sekretaris</td><td>Isi absensi setiap latihan (wajib tekan 💾 Simpan Absensi), notulen evaluasi, pengumuman.</td></tr>
+<tr><td>💰 Bendahara</td><td>Catat kas masuk & keluar beserta bukti.</td></tr>
+<tr><td>⚖️ TATIB</td><td>Verifikasi laporan pelanggaran, kelola pembinaan khusus.</td></tr>
+<tr><td>🫡 PPS</td><td>Baca komando & tandai respon, ajukan izin (Rabu), menjadi pamong, isi pemetaan, kerjakan/kelola simulasi.</td></tr>
+<tr><td>🌱 Balonpas</td><td>Baca komando, ajukan izin hari Rabu + foto, kirim Tugas PBB, kerjakan simulasi.</td></tr></table>`},
+
+{id:'faq',ikon:'❓',judul:'Tanya Jawab',isi:`
+<p><b>Data yang saya isi tidak muncul di HP Pembina?</b><br>Buka <b>Lainnya → Sinkron → ⬆️ Simpan ke Cloud</b>. Pembina lalu menekan <b>⬇️ Ambil dari Cloud</b>.</p>
+<p><b>Data hilang kalau ganti HP?</b><br>Tidak. Data tersimpan di cloud. Di HP baru, buka <b>Sinkron → Ambil dari Cloud</b>.</p>
+<p><b>Proker Tahunan saya tidak terlihat?</b><br>Proker Tahunan ada di <b>Kegiatan → tab Tahunan</b>, bukan tab Proker.</p>
+<p><b>Kenapa tidak bisa mengedit absensi?</b><br>Hanya Sekretaris yang bisa mengisi absensi.</p>
+<p><b>Kenapa tidak bisa mengajukan izin hari ini?</b><br>Balonpas dan PPS hanya bisa mengajukan izin hari Rabu.</p>
+<p><b>Fitur baru belum muncul di HP saya?</b><br>Tutup aplikasi lalu buka lagi, atau tunggu ±10 menit. Cek nomor versi di bagian paling bawah.</p>
+<p><b>Ada tulisan merah "Sinkron GAGAL"?</b><br>Jangan isi apa-apa dulu. Screenshot, lalu kirim ke Pembina.</p>`},
+
+{id:'etika',ikon:'🤝',judul:'Etika Menggunakan Aplikasi',isi:`
+<ol><li>Jangan bagikan PIN ke siapa pun.</li><li>Laporkan pelanggaran dengan jujur dan sopan, bukan untuk menjelekkan teman.</li>
+<li>Foto bukti harus asli dan sesuai kejadian.</li><li>Isi data dengan teliti; semua aktivitas tercatat di sistem.</li></ol>`}
+];
+
+function renderPanduan(){
+  const saja=window._pdPeranSaja&&R;
+  const daftar=PANDUAN.filter(b=>!saja||!b.peran||b.peran.includes(R));
+  return`<style>
+    .pd-wrap details{background:var(--bg2,#1e1e1e);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;overflow:hidden}
+    .pd-wrap summary{cursor:pointer;padding:12px 14px;font-weight:700;font-size:14px;list-style:none}
+    .pd-wrap summary::-webkit-details-marker{display:none}
+    .pd-wrap summary::after{content:'▾';float:right;color:var(--fg3)}
+    .pd-wrap details[open] summary::after{content:'▴'}
+    .pd-isi{padding:0 14px 12px;font-size:13px;line-height:1.6}
+    .pd-isi ol,.pd-isi ul{padding-left:20px;margin:6px 0}.pd-isi li{margin:3px 0}.pd-isi p{margin:6px 0}
+    .pd-tip{background:rgba(59,130,246,.10);border-left:3px solid #3b82f6;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+    .pd-warn{background:rgba(245,158,11,.12);border-left:3px solid #f59e0b;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:12.5px}
+    .pd-kode{font-family:monospace;font-size:11.5px;word-break:break-all;background:rgba(127,127,127,.15);padding:2px 6px;border-radius:4px}
+    .pd-tabel{width:100%;border-collapse:collapse;font-size:12px}.pd-tabel th,.pd-tabel td{border:1px solid var(--border);padding:6px;vertical-align:top;text-align:left}
+  </style>
+  <div class="pd-wrap">
+    <div class="card" style="margin-bottom:10px">
+      <div class="card-title">📖 Panduan Penggunaan PASMANSABEL</div>
+      <p style="font-size:12px;color:var(--fg2)">Diperbarui ${PANDUAN_UPDATE} · Versi aplikasi ${APP_VERSION}. Tekan judul untuk membuka.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn btn-sm ${saja?'btn-primary':'btn-ghost'}" onclick="window._pdPeranSaja=!window._pdPeranSaja;renderTabPengaturan('panduan')">${saja?'✓ Bagian untuk peran saya':'Tampilkan bagian untuk peran saya'}</button>
+        <button class="btn btn-blue btn-sm" onclick="unduhPanduanPDF()">📄 Unduh PDF</button>
+      </div>
+    </div>
+    ${daftar.map((b,i)=>`<details${i===0?' open':''}><summary>${b.ikon} ${b.judul}</summary><div class="pd-isi">${b.isi}</div></details>`).join('')}
+    <p style="text-align:center;font-size:12px;color:var(--fg3);margin-top:12px">Panduan ini diperbarui setiap ada fitur baru.<br><b>PASKIBRA SETIAWAN! 🫡</b></p>
+  </div>`;
+}
+function panduanHTMLCetak(){
+  return`<div style="font-family:Arial,sans-serif;color:#111;font-size:12px;line-height:1.55">
+    <div style="text-align:center;margin-bottom:14px"><div style="font-size:20px;font-weight:800">PANDUAN PENGGUNAAN PASMANSABEL</div>
+    <div>Aplikasi Manajemen PASKIBRA MAN 1 Belitung</div><div style="color:#555;font-size:11px">Diperbarui ${PANDUAN_UPDATE} · Versi ${APP_VERSION}</div></div>
+    <style>.pd-tip,.pd-warn{border-left:3px solid #3b82f6;background:#eef4ff;padding:6px 8px;margin:6px 0}.pd-warn{border-color:#f59e0b;background:#fff7e6}
+    .pd-kode{font-family:monospace;font-size:10.5px}.pd-tabel{width:100%;border-collapse:collapse}.pd-tabel th,.pd-tabel td{border:1px solid #999;padding:4px;text-align:left;vertical-align:top}
+    h3{font-size:14px;margin:14px 0 4px;border-bottom:2px solid #183374;padding-bottom:2px;page-break-after:avoid}ol,ul{padding-left:18px;margin:4px 0}</style>
+    ${PANDUAN.map((b,i)=>`<h3>${i+1}. ${b.judul}</h3>${b.isi}`).join('')}
+    <p style="text-align:center;margin-top:16px"><b>PASKIBRA SETIAWAN! 🫡</b></p></div>`;
+}
+function unduhPanduanPDF(){
+  if(typeof html2pdf==='undefined')return toast('⚠️ Modul PDF belum siap. Coba muat ulang aplikasi.');
+  const div=document.createElement('div');div.style.padding='8px';div.innerHTML=panduanHTMLCetak();
+  toast('⏳ Membuat PDF panduan...');
+  html2pdf().from(div).set({margin:10,filename:'Panduan_PASMANSABEL.pdf',html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).save();
+}
+
 function renderInfoPengaturan(){
   return`<div class="card">
     <div class="card-title">Tentang Aplikasi</div>
@@ -5213,16 +5578,17 @@ function renderInfoPengaturan(){
       Aplikasi Manajemen PASKIBRA MAN 1 Belitung<br>
       Versi ${APP_VERSION} — 2026<br><br>
       <strong>Fitur:</strong><br>
-      • Manajemen anggota & absensi<br>
-      • Program kerja & proposal<br>
-      • Pemetaan kemampuan balonpas<br>
-      • Papan komando & pengumuman<br>
-      • Keuangan & laporan kinerja<br>
-      • Tanda tangan digital<br>
-      • Share ke WhatsApp grup<br><br>
+      • Manajemen anggota, absensi & izin<br>
+      • Pamong Balonpas & Tugas PBB<br>
+      • Proker & Proker Tahunan (+ masukan Pelatih)<br>
+      • Pemetaan, Samapta & Simulasi TIU/TWK<br>
+      • Papan komando, pengumuman & agenda<br>
+      • Keuangan, laporan & rekap periode<br>
+      • Tanda tangan digital & arsip tahunan<br><br>
       <strong>Data tersimpan di:</strong> ${GS_URL?'☁️ Lokal + Google Sheet':'Perangkat lokal (localStorage)'}
     </div>
   </div>
+  <button class="btn btn-primary btn-sm" style="margin-top:8px;margin-right:8px" onclick="tabPengaturan('panduan',[...document.querySelectorAll('#s-pengaturan .tab')].find(b=>b.textContent.includes('Panduan')))">📖 Buka Panduan</button>
   <button class="btn btn-warn btn-sm" style="margin-top:8px" onclick="resetData()">🗑 Reset Semua Data</button>`;
 }
 function renderTTD(){
@@ -5278,7 +5644,121 @@ function renderSinkron(){
     <p style="font-size:12px;color:var(--fg2);margin-bottom:10px">Cek langsung apa yang tersimpan di cloud dari HP ini — tekan tombol ini lalu screenshot hasilnya kalau perlu dikirim ke developer.</p>
     <button class="btn btn-ghost btn-sm btn-full" onclick="cekDiagnostikSinkron()">🔍 Cek Status Sinkron</button>
     <div id="diag-sinkron-hasil"></div>
-  </div>`:'<div class="alert alert-warn" style="margin-top:12px">Isi URL Apps Script dulu untuk mulai sinkron.</div>'}`;
+  </div>${R==='pembina'?renderArsipCard():''}`:'<div class="alert alert-warn" style="margin-top:12px">Isi URL Apps Script dulu untuk mulai sinkron.</div>'}`;
+}
+// ═══════════════════════════════════════════
+// ARSIP & BERSIHKAN DATA LAMA (khusus Pembina, setahun sekali saat serah terima jabatan)
+// 1) hitung data sebelum tanggal batas  2) unduh arsip (Excel rekap + cadangan lengkap)
+// 3) hapus data lama. Saldo kas lama dibawa jadi "Saldo awal" supaya saldo tidak berubah.
+// Hapus memakai tandaHapus() agar tidak muncul lagi dari HP lain / cloud.
+// ═══════════════════════════════════════════
+const ARSIP_KATEGORI=[
+  {k:'absensi',n:'Absensi',on:true},{k:'komando',n:'Komando',on:true},{k:'pengumuman',n:'Pengumuman',on:true},
+  {k:'izin',n:'Izin',on:true},{k:'agenda',n:'Agenda',on:true},{k:'evaluasi',n:'Evaluasi',on:true},
+  {k:'pelanggaran',n:'Pelanggaran',on:true},{k:'kas',n:'Kas (saldo tetap dibawa)',on:true},
+  {k:'proker',n:'Proker per-kegiatan',on:true},{k:'samapta',n:'Samapta',on:true},
+  {k:'hasilSimulasi',n:'Hasil Simulasi Soal',on:true},{k:'tugasPPB',n:'Tugas PBB',on:true},
+  {k:'lomba',n:'Lomba (riwayat prestasi)',on:false}
+];
+function arsipBatasDefault(){const d=new Date();const y=d.getMonth()>=6?d.getFullYear():d.getFullYear()-1;return y+'-07-01';}
+function arsipLbl(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function arsipUkuran(n){return n<1000?n+' kar.':Math.round(n/1000)+' rb kar.';}
+function renderArsipCard(){
+  return`<div class="card" style="margin-top:12px">
+    <div class="card-title">🗄️ Arsip & Bersihkan Data Lama</div>
+    <p style="font-size:12px;color:var(--fg2);margin-bottom:10px">Lakukan <b>setahun sekali</b> (saat serah terima jabatan) supaya aplikasi tetap ringan. Data <b>sebelum</b> tanggal batas diunduh sebagai arsip, lalu dihapus dari aplikasi. Data anggota, adat, info, pamong, dan Proker Tahunan tidak disentuh.</p>
+    <div class="field"><label>Tanggal batas (data sebelum tanggal ini dibersihkan)</label>
+      <input type="date" id="arsip-batas" value="${window._arsipBatas||arsipBatasDefault()}" max="${new Date().toISOString().slice(0,10)}" onchange="window._arsipBatas=this.value;window._arsipSiap=null;hitungArsip()"></div>
+    <button class="btn btn-ghost btn-sm btn-full" onclick="hitungArsip()">1️⃣ Hitung data lama</button>
+    <div id="arsip-hasil"></div>
+  </div>`;
+}
+function arsipBatasDate(){const v=document.getElementById('arsip-batas')?.value||arsipBatasDefault();const[y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d,0,0,0,0);}
+function arsipTgl(x){return parseTglAny(x.tgl!=null?x.tgl:(x.waktu!=null?x.waktu:x.tglKirim));}
+function arsipLama(k,batas){return (D[k]||[]).filter(x=>{if(!x)return false;const t=arsipTgl(x);return t&&!isNaN(t.getTime())&&t<batas;});}
+function arsipDipilih(){return ARSIP_KATEGORI.filter(c=>{const el=document.getElementById('arsip-c-'+c.k);return el?el.checked:c.on;}).map(c=>c.k);}
+function hitungArsip(){
+  const el=document.getElementById('arsip-hasil');if(!el)return;
+  const batas=arsipBatasDate();
+  const baris=ARSIP_KATEGORI.map(c=>{
+    const lama=arsipLama(c.k,batas);const sz=JSON.stringify(lama).length;
+    return`<label style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px">
+      <span><input type="checkbox" id="arsip-c-${c.k}" ${c.on?'checked':''} ${lama.length?'':'disabled'} onchange="window._arsipSiap=null;hitungArsipRingkas()"> ${c.n}</span>
+      <span style="color:var(--fg2)">${lama.length} data · ${lama.length?arsipUkuran(sz):'-'}</span></label>`;}).join('');
+  el.innerHTML=`<div style="margin-top:10px">${baris}</div>
+    <div id="arsip-ringkas" style="font-size:12px;margin:10px 0"></div>
+    <button class="btn btn-blue btn-sm btn-full" onclick="unduhArsip()">2️⃣ Unduh Arsip (Excel rekap + cadangan lengkap)</button>
+    <button class="btn btn-sm btn-full" id="arsip-hapus" style="margin-top:8px;background:#b91c1c;color:#fff" onclick="hapusDataLama()">3️⃣ Hapus Data Lama dari Aplikasi</button>
+    <p style="font-size:11px;color:var(--fg2);margin-top:6px">Tombol 3 baru bisa dipakai setelah arsip diunduh (tombol 2). Simpan file arsipnya di Google Drive.</p>`;
+  hitungArsipRingkas();
+}
+function hitungArsipRingkas(){
+  const el=document.getElementById('arsip-ringkas');if(!el)return;
+  const batas=arsipBatasDate();let n=0,sz=0;
+  arsipDipilih().forEach(k=>{const l=arsipLama(k,batas);n+=l.length;sz+=JSON.stringify(l).length;});
+  el.innerHTML=n?`Akan dibersihkan: <b>${n} data</b> sebelum <b>${tgl(batas)}</b> · menghemat ±<b>${arsipUkuran(sz)}</b>${window._arsipSiap?' <span style="color:#22c55e">✅ Arsip sudah diunduh</span>':''}`
+    :'✅ Tidak ada data lama sebelum tanggal ini.';
+  const b=document.getElementById('arsip-hapus');if(b){b.disabled=!n||!window._arsipSiap;b.style.opacity=b.disabled?.45:1;}
+}
+function unduhArsip(){
+  const batas=arsipBatasDate();const kat=arsipDipilih();
+  let awal=batas;kat.forEach(k=>arsipLama(k,batas).forEach(x=>{const t=arsipTgl(x);if(t<awal)awal=t;}));
+  const akhir=new Date(batas.getTime()-1);const lbl=arsipLbl(batas);
+  try{
+    const blob=new Blob([JSON.stringify({dibuat:new Date().toISOString(),batas:lbl,data:{...D}})],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`Cadangan_PASMANSABEL_sebelum_${lbl}.json`;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  }catch(e){return toast('❌ Gagal membuat cadangan: '+e.message);}
+  if(typeof XLSX!=='undefined'){
+    try{
+      const wb=XLSX.utils.book_new();
+      kumpulkanRekapData('gabungan',awal,akhir).forEach(sec=>{
+        const aoa=[[sec.judul],[`Periode: ${tgl(awal)} - ${tgl(akhir)}`],[],sec.kolom,...sec.rows];
+        if(sec.ringkasan&&sec.ringkasan.length){aoa.push([]);sec.ringkasan.forEach(r=>aoa.push([r.label,r.value]));}
+        XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),(sec.judul.replace('Rekap ','')||'Data').slice(0,31));
+      });
+      const daftar=(k,kol,f)=>{const l=arsipLama(k,batas);if(l.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([kol,...l.map(f)]),k.charAt(0).toUpperCase()+k.slice(1,31));};
+      daftar('komando',['Tanggal','Dari','Pesan'],x=>[tgl(x.tgl),x.dari||'-',x.pesan||'']);
+      daftar('pengumuman',['Tanggal','Dari','Pesan'],x=>[tgl(x.tgl),x.dari||'-',x.pesan||'']);
+      daftar('proker',['Tanggal','Judul','Jenis','Isi','Pembina','Pelatih'],x=>[tgl(x.tgl),x.judul||'',x.jenis||'',x.isi||'',x.accPembina?'✓':'',x.accPelatih?'✓':'']);
+      daftar('agenda',['Tanggal','Judul','Tempat','Keterangan'],x=>[x.tgl,x.judul||'',x.tempat||'',x.keterangan||'']);
+      daftar('evaluasi',['Tanggal','Judul','Isi'],x=>[x.tgl,x.judul||'',x.isi||'']);
+      daftar('izin',['Tanggal','Nama','Sesi','Alasan','Status'],x=>[x.tgl,x.nama||'',SESI[x.sesi]||x.sesi,x.alasan||'',x.status||'']);
+      XLSX.writeFile(wb,`Arsip_PASMANSABEL_sampai_${arsipLbl(akhir)}.xlsx`);
+    }catch(e){toast('⚠️ Rekap Excel gagal dibuat, tapi cadangan lengkap sudah diunduh');}
+  }else toast('⚠️ Modul Excel belum siap — cadangan lengkap (.json) tetap diunduh');
+  window._arsipSiap=lbl;
+  toast('📥 Arsip diunduh. Simpan file-nya di Google Drive, lalu tekan tombol 3️⃣',4500);
+  hitungArsipRingkas();
+}
+function hapusDataLama(){
+  const batas=arsipBatasDate();const lbl=arsipLbl(batas);
+  if(window._arsipSiap!==lbl)return toast('Unduh arsip dulu (tombol 2️⃣) sebelum menghapus');
+  const kat=arsipDipilih();let n=0;kat.forEach(k=>n+=arsipLama(k,batas).length);
+  if(!n)return toast('Tidak ada data lama untuk dihapus');
+  const ketik=prompt(`⚠️ ${n} data sebelum ${tgl(batas)} akan DIHAPUS PERMANEN dari aplikasi dan cloud.\n\nPastikan file arsip sudah tersimpan.\n\nKetik HAPUS untuk melanjutkan:`);
+  if(ketik===null)return;
+  if(String(ketik).trim().toUpperCase()!=='HAPUS')return toast('Dibatalkan — tulisan tidak sesuai');
+  if(kat.includes('kas')){
+    const lamaKas=arsipLama('kas',batas);
+    const saldo=lamaKas.reduce((s,k)=>s+(k.jenis==='masuk'?1:-1)*(Number(k.nominal)||0),0);
+    if(lamaKas.length&&saldo!==0){
+      // Bertanggal TEPAT di batas: tidak ikut terhapus sekarang, ikut terarsip tahun depan
+      D.kas.push({id:uid(),tgl:batas.getTime(),ket:'Saldo awal (dari arsip sebelum '+tgl(batas)+')',nominal:Math.abs(saldo),jenis:saldo>=0?'masuk':'keluar',kategori:'Saldo Awal',buktiFoto:null,dicatatOleh:'Sistem Arsip'});
+    }
+  }
+  kat.forEach(k=>{arsipLama(k,batas).forEach(x=>tandaHapus(k,x.id));});
+  if(kat.includes('absensi')){
+    const alfa={},izin={};
+    D.absensi.forEach(r=>{if(r.status==='alfa')alfa[r.anggotaId]=(alfa[r.anggotaId]||0)+1;if(r.status==='izin')izin[r.anggotaId]=(izin[r.anggotaId]||0)+1;});
+    D.anggota.forEach(a=>{a.totalAlfa=alfa[a.id]||0;a.totalIzin=izin[a.id]||0;});
+  }
+  if(!D.config)D.config={};D.config.arsipTerakhir=lbl;delete D.config.arsipTunda;
+  window._arsipSiap=null;
+  save();
+  toast(`🗑 ${n} data lama dibersihkan. Menyimpan ke cloud...`,4000);
+  setTimeout(()=>{if(typeof syncCloud==='function')syncCloud('push');},800);
+  hitungArsip();
 }
 async function cekDiagnostikSinkron(){
   const el=document.getElementById('diag-sinkron-hasil');
@@ -5455,7 +5935,7 @@ function resetData(){
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
   © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
-  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span>
+  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 13 Des 2026 · 17.00</span>
 </div>
 </body>
 </html>
