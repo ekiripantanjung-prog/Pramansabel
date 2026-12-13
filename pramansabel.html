@@ -2899,7 +2899,7 @@ function exportProkerTahunanPDF(id){
   if(typeof html2pdf==='undefined')return toast('⚠️ Modul PDF belum siap (butuh koneksi internet saat pertama kali membuka aplikasi). Coba muat ulang aplikasi.');
   const div=document.createElement('div');div.style.cssText='padding:20px;color:#111';div.innerHTML=_bodyTahunanHTML(pt);
   toast('⏳ Membuat PDF...');
-  html2pdf().from(div).set({margin:10,filename:`Proker_Tahunan_${pt.tahun}.pdf`,html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).save();
+  cetakHTMLRapi(div.innerHTML,`Proker_Tahunan_${pt.tahun}.pdf`.replace(/\//g,'-'));
 }
 function exportProkerTahunanWord(id){
   const pt=D.prokerTahunan.find(x=>x.id===id);if(!pt)return;
@@ -4494,7 +4494,7 @@ function kumpulkanRekapData(jenis,start,end){
   return[rekapAbsensi(start,end),rekapPelanggaran(start,end),rekapKeuangan(start,end)];
 }
 function labelJenisRekap(j){return j==='absensi'?'Absensi':j==='pelanggaran'?'Pelanggaran':j==='keuangan'?'Keuangan':'Gabungan';}
-function fileDateLabel(d){return new Date(d).toISOString().split('T')[0];}
+function fileDateLabel(d){const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');} // tanggal lokal (dulu UTC → mundur 1 hari)
 function tampilkanRekapPeriode(){
   const jenis=document.getElementById('rk-jenis').value;
   const periode=document.getElementById('rk-periode').value;
@@ -4556,7 +4556,7 @@ function exportRekapPDF(){
   div.innerHTML=_bodyRekapHTML(Rk);
   const fname=`Rekap_${labelJenisRekap(Rk.jenis)}_${fileDateLabel(Rk.start)}_${fileDateLabel(Rk.end)}.pdf`;
   toast('⏳ Membuat PDF...');
-  html2pdf().from(div).set({margin:10,filename:fname,html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}}).save();
+  cetakHTMLRapi(div.innerHTML,fname);
 }
 function exportRekapExcel(){
   const Rk=window._rekapTerakhir;if(!Rk)return toast('Tampilkan rekap dulu sebelum mengunduh');
@@ -4788,14 +4788,7 @@ function cetakNotulenPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Membuat PDF, mohon tunggu...');
-  tungguGambarSiap(wrap).then(()=>html2pdf().set({
-    margin:[10,10,10,10],
-    filename:`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`,
-    image:{type:'jpeg',quality:0.95},
-    html2canvas:{scale:2,useCORS:true},
-    jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['css','legacy']}
-  }).from(wrap).save()).then(()=>{
+  tungguGambarSiap(wrap).then(()=>cetakPDFRapi(wrap,`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`)).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
   }).catch(()=>{
@@ -5056,6 +5049,8 @@ function buildLaporanStyleCSS(){
   .lap-cetak p{margin:4pt 0;text-align:justify}
   .lap-cetak table{border-collapse:collapse;width:100%;margin:8pt 0}
   .lap-cetak tr{page-break-inside:avoid;break-inside:avoid}
+  .lap-cetak thead{display:table-header-group}
+  .lap-cetak td{vertical-align:top}
   .lap-cetak th{border:1px solid #000;padding:4px 8px;background:#f0f0f0;font-weight:bold}
   .lap-cetak .center{text-align:center}.lap-cetak .kop{text-align:center;border-bottom:3px double #000;padding-bottom:8pt;margin-bottom:16pt}
   .lap-cetak .ttd-tbl{width:100%;margin-top:40pt;table-layout:fixed;border-collapse:collapse}.lap-cetak .ttd-tbl td{width:33.33%;vertical-align:top;text-align:center;padding:0 6pt;word-wrap:break-word}.lap-cetak .ttd-tbl td p{text-align:center}
@@ -5079,7 +5074,8 @@ function laporanBagianTambahan(ym,bulan){
   const e=(v)=>esc(v==null?'':String(v));
   // Gaya garis ditulis langsung di tiap sel supaya tetap rapi di Word maupun PDF
   const tdS='border:1px solid #000;padding:4px 6px;vertical-align:top';
-  const tbl=(kol,rows)=>`<table style="width:100%;border-collapse:collapse;margin:4pt 0 8pt"><tr>${kol.map(k=>`<th style="${tdS};background:#e8e8e8;text-align:center">${k}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td style="${tdS}${i===0?';text-align:center;width:28px':''}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+  const thS='border:1px solid #000;padding:4px 6px;vertical-align:middle';
+  const tbl=(kol,rows)=>`<table style="width:100%;border-collapse:collapse;margin:4pt 0 8pt;table-layout:fixed;word-wrap:break-word"><thead style="display:table-header-group"><tr>${kol.map((k,i)=>`<th style="${thS};background:#e8e8e8;text-align:center${i===0?';width:28px':''}">${k}</th>`).join('')}</tr></thead>${rows.map(r=>`<tr style="page-break-inside:avoid">${r.map((c,i)=>`<td style="${tdS}${i===0?';text-align:center;width:28px':''}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
   const bag=[];
   // 1. Absensi per sesi
   const sesi={};
@@ -5245,6 +5241,111 @@ function downloadLaporanWord(){
   URL.revokeObjectURL(url);
   toast('📥 Laporan Word sedang diunduh...');
 }
+// ═══════════════════════════════════════════
+// CETAK PDF RAPI — pengganti pemotongan halaman bawaan html2pdf.
+// Masalah lama: html2pdf memotong gambar halaman di posisi tetap, sehingga baris
+// tabel terbelah di dua halaman dan muncul ruang kosong di tengah halaman.
+// Cara baru: ukur posisi setiap baris tabel/paragraf/judul, potong halaman HANYA
+// di sela-selanya, jangan tinggalkan judul sendirian di bawah halaman, dan ulangi
+// baris judul kolom tabel di halaman berikutnya bila tabelnya berlanjut.
+// ═══════════════════════════════════════════
+function cariPotonganHalaman(wrap,tinggiHal){
+  const wr=wrap.getBoundingClientRect();
+  const pos=el=>{const r=el.getBoundingClientRect();return{top:r.top-wr.top,bottom:r.bottom-wr.top,el};};
+  const total=wrap.scrollHeight;
+  // Blok yang tidak boleh terbelah
+  const atom=[...wrap.querySelectorAll('tr,p,h1,h2,h3,li,img,.kop,.ttd-tbl,[data-utuh]')]
+    .filter(el=>!el.closest('.ttd-tbl')||el.classList.contains('ttd-tbl'))
+    .map(pos).filter(b=>b.bottom-b.top>0&&b.bottom-b.top<tinggiHal*0.9);
+  // Kelompok yang diminta tetap utuh (page-break-inside:avoid) bila muat satu halaman
+  wrap.querySelectorAll('div').forEach(d=>{
+    const st=d.getAttribute('style')||'';
+    if(/break-inside:\s*avoid|page-break-inside:\s*avoid/.test(st)){const b=pos(d);if(b.bottom-b.top<tinggiHal*0.9)atom.push(b);}
+  });
+  const judul=atom.filter(b=>/^H[1-3]$/.test(b.el.tagName));
+  const paksaPisah=[...wrap.querySelectorAll('.cover')].map(el=>pos(el).bottom);
+  const memotong=t=>atom.some(b=>b.top<t-0.5&&b.bottom>t+0.5);
+  const hal=[];let awal=0;
+  while(awal<total-1){
+    let header=null;
+    // Ulangi judul kolom bila halaman ini melanjutkan sebuah tabel
+    if(hal.length){
+      const lanjut=[...wrap.querySelectorAll('table:not(.ttd-tbl)')].find(t=>{const p=pos(t);return p.top<awal-1&&p.bottom>awal+1;});
+      if(lanjut){const th=lanjut.querySelector('tr');const p=pos(th);if(th&&th.querySelector('th')&&p.bottom<=awal+1)header={top:p.top,bottom:p.bottom};}
+    }
+    const muat=tinggiHal-(header?header.bottom-header.top:0);
+    let batas=Math.min(awal+muat,total);
+    if(total-batas>0&&total-batas<35)batas=total; // sisa <1 cm: masuk ke ruang margin bawah
+    const pisah=paksaPisah.find(y=>y>awal+1&&y<=batas);
+    let potong;
+    if(pisah)potong=pisah;
+    else if(batas>=total)potong=total;
+    else{
+      const kandidat=[...new Set(atom.map(b=>b.top).concat(atom.map(b=>b.bottom)))].filter(t=>t>awal+muat*0.3&&t<=batas).sort((a,b)=>b-a);
+      potong=kandidat.find(t=>!memotong(t))||batas;
+      // Jangan biarkan judul bagian tertinggal sendirian di bawah halaman
+      const yatim=judul.find(h=>h.bottom<=potong+0.5&&potong-h.bottom<40&&h.top>awal+muat*0.3);
+      if(yatim)potong=yatim.top;
+    }
+    hal.push({awal,akhir:potong,header});
+    awal=potong;
+  }
+  return hal;
+}
+async function cetakPDFRapi(wrap,namaFile,orientasi,keBlob){
+  orientasi=orientasi||'portrait';
+  const lebarMM=orientasi==='landscape'?277:190, tinggiMM=orientasi==='landscape'?190:277;
+  const opt={margin:10,pagebreak:{mode:'legacy'},html2canvas:{scale:2,useCORS:true},jsPDF:{unit:'mm',format:'a4',orientation:orientasi}};
+  // Salinan yang benar-benar digambar html2pdf: posisi baris diukur DI SINI supaya
+  // potongan halaman pasti tepat di sela baris (pagebreak 'legacy' = tanpa sisipan ruang kosong).
+  const worker=html2pdf().set(opt).from(wrap);
+  await worker.toContainer();
+  const root=worker.prop.container;
+  root.setAttribute('data-cetak-root','1');
+  const skala=Math.max(1,Math.min(2,30000/Math.max(root.scrollHeight,1)));
+  // Ukur posisi baris di dalam salinan TERAKHIR yang digambar html2canvas (onclone),
+  // supaya potongan halaman pasti cocok dengan gambar.
+  let hal=null,lebarPx=0,tinggiClone=0;
+  // scrollX/scrollY 0: tanpa ini gambar ikut tergeser sejauh halaman aplikasi sedang digulir
+  worker.opt.html2canvas={...worker.opt.html2canvas,scale:skala,scrollX:0,scrollY:0,onclone:doc=>{
+    const r=doc.querySelector('[data-cetak-root]');
+    lebarPx=r.getBoundingClientRect().width;tinggiClone=r.getBoundingClientRect().height;
+    hal=cariPotonganHalaman(r,lebarPx*tinggiMM/lebarMM);
+  }};
+  const kanvas=await worker.toCanvas().get('canvas');
+  if(!hal){lebarPx=root.getBoundingClientRect().width;hal=cariPotonganHalaman(root,lebarPx*tinggiMM/lebarMM);}
+  // Skala dari TINGGI (lebar kanvas dibulatkan browser; pembulatan kecil itu menumpuk & menggeser potongan di halaman akhir)
+  const k=tinggiClone?kanvas.height/tinggiClone:skala;
+  const kosong=document.createElement('div');kosong.style.cssText='width:10px;height:10px;background:#fff';
+  const pdf=await html2pdf().set(opt).from(kosong).toPdf().get('pdf');
+  while(pdf.internal.getNumberOfPages()>1)pdf.deletePage(pdf.internal.getNumberOfPages());
+  const lebarHal=pdf.internal.pageSize.getWidth(),tinggiHal=pdf.internal.pageSize.getHeight();
+  pdf.setFillColor(255,255,255);pdf.rect(0,0,lebarHal,tinggiHal,'F');
+  const potong=(y0,y1)=>{const c=document.createElement('canvas');c.width=kanvas.width;c.height=Math.max(1,Math.round((y1-y0)*k));
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(kanvas,0,Math.round(y0*k),c.width,c.height,0,0,c.width,c.height);return c;};
+  hal.forEach((h,i)=>{
+    if(i)pdf.addPage('a4',orientasi);
+    let y=10;
+    if(h.header){const c=potong(h.header.top,h.header.bottom);const t=(h.header.bottom-h.header.top)*lebarMM/lebarPx;pdf.addImage(c.toDataURL('image/jpeg',0.95),'JPEG',10,y,lebarMM,t);y+=t;}
+    const c=potong(h.awal,h.akhir);const t=(h.akhir-h.awal)*lebarMM/lebarPx;
+    if(t>0.2)pdf.addImage(c.toDataURL('image/jpeg',0.95),'JPEG',10,y,lebarMM,t);
+    pdf.setFontSize(8);pdf.setTextColor(140);pdf.text('Halaman '+(i+1)+' dari '+hal.length,lebarHal-10,tinggiHal-5,{align:'right'});
+  });
+  try{document.body.removeChild(root.parentNode);}catch(e){}
+  if(keBlob)return pdf.output('blob');
+  pdf.save(namaFile);
+}
+// Bungkus HTML biasa ke kertas 190mm di luar layar, lalu cetak rapi
+function cetakHTMLRapi(html,namaFile,css){
+  const outer=document.createElement('div');outer.style.cssText='position:absolute;top:0;left:0;width:0;height:0;overflow:hidden';
+  const wrap=document.createElement('div');wrap.style.cssText='width:190mm;background:#fff;color:#111;padding:4mm;box-sizing:border-box';
+  wrap.innerHTML=(css?`<style>${css}</style>`:'')+html;outer.appendChild(wrap);document.body.appendChild(outer);
+  return tungguGambarSiap(wrap).then(()=>cetakPDFRapi(wrap,namaFile)).then(()=>{document.body.removeChild(outer);toast('✅ PDF berhasil diunduh');})
+    .catch(()=>{try{document.body.removeChild(outer);}catch(e){}toast('❌ Gagal membuat PDF, coba lagi');});
+}
+const CSS_CETAK_PDF=`.lap-cetak{padding:4mm 6mm!important;font-size:11pt}
+  .lap-cetak table{font-size:9.5pt;table-layout:auto}.lap-cetak td,.lap-cetak th{word-break:normal;overflow-wrap:anywhere}
+  .lap-cetak .cover{min-height:255mm}`;
 function downloadLaporanPDF(){
   if(typeof html2pdf==='undefined'){toast('❌ Fitur PDF belum siap, cek koneksi internet lalu coba lagi');return;}
   const[tahunYm2,bulanNumIdx2]=_laporanBulan.split('-').map(Number);
@@ -5256,7 +5357,8 @@ function downloadLaporanPDF(){
   const wrap=document.createElement('div');
   wrap.style.cssText='width:190mm;background:#fff';
   const styleEl=document.createElement('style');
-  styleEl.textContent=buildLaporanStyleCSS();
+  // Untuk PDF: margin dalam dikecilkan supaya tabel lebar tidak sesak (margin kertas 10mm tetap ada)
+  styleEl.textContent=buildLaporanStyleCSS()+CSS_CETAK_PDF;
   wrap.appendChild(styleEl);
   const inner=document.createElement('div');
   inner.className='lap-cetak';
@@ -5265,14 +5367,7 @@ function downloadLaporanPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Membuat PDF, mohon tunggu...');
-  tungguGambarSiap(wrap).then(()=>html2pdf().set({
-    margin:[10,10,10,10],
-    filename:`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`,
-    image:{type:'jpeg',quality:0.95},
-    html2canvas:{scale:2,useCORS:true},
-    jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['css','legacy']}
-  }).from(wrap).save()).then(()=>{
+  tungguGambarSiap(wrap).then(()=>cetakPDFRapi(wrap,`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`)).then(()=>{
     document.body.removeChild(outer);
     toast('✅ PDF berhasil diunduh');
   }).catch(()=>{
@@ -5297,13 +5392,7 @@ function shareNotulenPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Menyiapkan PDF untuk dikirim...');
-  tungguGambarSiap(wrap).then(()=>html2pdf().set({
-    margin:[10,10,10,10],
-    image:{type:'jpeg',quality:0.95},
-    html2canvas:{scale:2,useCORS:true},
-    jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['css','legacy']}
-  }).from(wrap).outputPdf('blob')).then(blob=>{
+  tungguGambarSiap(wrap).then(()=>cetakPDFRapi(wrap,null,'portrait',true)).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`notulen_evaluasi_paskibra_${new Date().toISOString().split('T')[0]}.pdf`,'application/pdf','Notulen Rapat & Evaluasi Paskibra');
   }).catch(()=>{document.body.removeChild(outer);toast('❌ Gagal membuat PDF');});
@@ -5319,7 +5408,7 @@ function shareLaporanPDF(){
   const wrap=document.createElement('div');
   wrap.style.cssText='width:190mm;background:#fff';
   const styleEl=document.createElement('style');
-  styleEl.textContent=buildLaporanStyleCSS();
+  styleEl.textContent=buildLaporanStyleCSS()+CSS_CETAK_PDF;
   wrap.appendChild(styleEl);
   const inner=document.createElement('div');
   inner.className='lap-cetak';
@@ -5328,13 +5417,7 @@ function shareLaporanPDF(){
   outer.appendChild(wrap);
   document.body.appendChild(outer);
   toast('📄 Menyiapkan PDF untuk dikirim...');
-  tungguGambarSiap(wrap).then(()=>html2pdf().set({
-    margin:[10,10,10,10],
-    image:{type:'jpeg',quality:0.95},
-    html2canvas:{scale:2,useCORS:true},
-    jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
-    pagebreak:{mode:['css','legacy']}
-  }).from(wrap).outputPdf('blob')).then(blob=>{
+  tungguGambarSiap(wrap).then(()=>cetakPDFRapi(wrap,null,'portrait',true)).then(blob=>{
     document.body.removeChild(outer);
     shareAtauUnduh(blob,`laporan_paskibra_${bulanNum.toLowerCase().replace(/\s/g,'_')}_${tahun}.pdf`,'application/pdf',`Laporan Paskibra ${bulanNum} ${tahun}`);
   }).catch(()=>{document.body.removeChild(outer);toast('❌ Gagal membuat PDF');});
@@ -5567,7 +5650,7 @@ function unduhPanduanPDF(){
   if(typeof html2pdf==='undefined')return toast('⚠️ Modul PDF belum siap. Coba muat ulang aplikasi.');
   const div=document.createElement('div');div.style.padding='8px';div.innerHTML=panduanHTMLCetak();
   toast('⏳ Membuat PDF panduan...');
-  html2pdf().from(div).set({margin:10,filename:'Panduan_PASMANSABEL.pdf',html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy']}}).save();
+  cetakHTMLRapi(div.innerHTML,'Panduan_PASMANSABEL.pdf');
 }
 
 function renderInfoPengaturan(){
@@ -5935,7 +6018,7 @@ function resetData(){
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
   © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
-  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 13 Des 2026 · 17.00</span>
+  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 13 Des 2026 · 18.30</span>
 </div>
 </body>
 </html>
