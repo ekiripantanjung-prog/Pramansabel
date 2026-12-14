@@ -2405,7 +2405,20 @@ function renderTugasPPB(){
   let html='';
   if(C.tugasPPB_kirim(R)){
     html+=`<div class="sec">🎥 Kirim Tugas Video Latihan PBB</div>
-    <div class="alert alert-warn" style="font-size:12px;margin-bottom:10px">⚠️ Rekam latihan PBB mandiri selama libur, unggah ke Google Drive, lalu atur sharing link menjadi <strong>"Siapa saja yang memiliki link"</strong> agar bisa dibuka Pelatih/Pembina. Tempel link-nya di bawah ini. Boleh kirim <strong>lebih dari sekali per minggu</strong> (misal tiap materi latihan beda dikirim terpisah) — tugas lama yang sudah tidak diperlukan bisa dihapus sendiri atau oleh pamong/pelatih.</div>
+    <div class="card" style="border:1.5px solid #3b82f6;margin-bottom:10px">
+      <div style="font-weight:800;font-size:14px;margin-bottom:6px">📖 Cara kirim video (ikuti urutannya)</div>
+      <div style="font-size:12.5px;color:var(--fg2);margin-bottom:8px">Link dibuat <b>sendiri oleh setiap Balonpas</b> dari Google Drive masing-masing. Bukan oleh pamong, dan tidak perlu 1 Drive bersama.</div>
+      ${[
+        ['1','Upload video','Buka aplikasi <b>Google Drive</b> → tekan <b>+</b> → <b>Upload</b> → pilih video latihanmu → tunggu sampai selesai.'],
+        ['2','Buka akses link ⚠️','Tekan <b>⋮</b> (titik tiga) di video → <b>Bagikan</b> → bagian <b>Akses umum</b> ubah dari "Dibatasi" menjadi <b>"Siapa saja yang memiliki link"</b>. <i>Kalau lupa, pamong & Pelatih tidak bisa membuka videonya.</i>'],
+        ['3','Salin link','Tekan <b>Salin link</b>.'],
+        ['4','Tempel & kirim','Isi form di bawah, <b>tempel link</b> di kolom "Link Video", lalu tekan <b>📤 Kirim Tugas</b>.'],
+        ['5','Cek','Di "Tugas Saya", tekan <b>🔗 Buka Video</b>. Kalau videonya terbuka, berarti sudah benar.']
+      ].map(([n,j2,t])=>`<div style="display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--border)">
+        <div style="flex:0 0 26px;height:26px;border-radius:50%;background:#3b82f6;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px">${n}</div>
+        <div style="font-size:12.5px;line-height:1.5"><b>${j2}</b><br>${t}</div></div>`).join('')}
+      <div style="font-size:12px;margin-top:6px;color:var(--fg2)">💡 1 video = 1 link. Video berikutnya buat link baru lagi.<br>💡 Tidak punya akun Google / memori penuh? Minta tolong pamongmu mengunggah ke Drive-nya, lalu link-nya kamu kirim di sini.</div>
+    </div>
     <div class="card">
       <div class="field"><label>Nama</label><input id="tp-nama" placeholder="Nama lengkap Anda"></div>
       <div class="field"><label>Judul/Materi Latihan</label><input id="tp-judul" placeholder="Misal: Latihan Hadap Kanan & Balik Kanan"></div>
@@ -2430,6 +2443,7 @@ function renderTugasPPB(){
     html+=`<div class="sec">📋 Daftar Tugas Video Latihan PBB (Balonpas)</div>
     ${!C.tugasPPB_cek(R)?`<div class="alert alert-warn" style="font-size:12px;margin-bottom:10px">ℹ️ Anda bisa melihat daftar ini untuk keperluan pencatatan, namun penilaian/penandaan "sudah dicek" hanya dilakukan oleh PPS Aktif, Pelatih, Asisten Pelatih, atau Pembina.</div>`:''}
     <div style="margin-bottom:10px"><button class="btn btn-ghost btn-sm" onclick="downloadTugasPPBCSV()">⬇️ Unduh Rekap CSV</button></div>`;
+    html+=`<div style="font-size:12px;color:var(--fg2);margin-bottom:10px">💡 Video tidak bisa dibuka / muncul "Minta akses"? Berarti Balonpas belum mengubah akses menjadi <b>"Siapa saja yang memiliki link"</b>. Beri catatan agar diperbaiki dan dikirim ulang.</div>`;
     const daftar=D.tugasPPB.slice().reverse();
     if(!daftar.length) html+='<div class="alert alert-warn">Belum ada tugas yang dikirim Balonpas.</div>';
     daftar.forEach(t=>{
@@ -2455,10 +2469,14 @@ function kirimTugasPPB(){
   if(!judul)return toast('Judul/materi latihan harus diisi');
   const link=document.getElementById('tp-link')?.value.trim();
   if(!link)return toast('Link video Google Drive harus diisi');
-  if(!/^https?:\/\//i.test(link))return toast('⚠️ Link harus diawali http:// atau https://');
+  if(!/^https?:\/\//i.test(link))return toast('⚠️ Link harus diawali http:// atau https:// — tekan "Salin link" di Google Drive lalu tempel di sini',4500);
+  // Peringatan bila bukan link Google Drive / YouTube (sering salah tempel)
+  if(!/drive\.google\.com|docs\.google\.com|youtu\.?be/i.test(link)&&!confirm('Link ini bukan dari Google Drive.\n\nYakin link-nya sudah benar?'))return;
+  if(D.tugasPPB.some(t=>t.link===link)&&!confirm('Link video ini sudah pernah dikirim.\n\nTetap kirim lagi?'))return;
+  if(!confirm('Sudah ubah akses video menjadi "Siapa saja yang memiliki link"?\n\nKalau belum, pamong & Pelatih tidak bisa membuka videonya.\n\nTekan OK kalau sudah.'))return;
   const catatan=document.getElementById('tp-catatan')?.value.trim();
   D.tugasPPB.push({id:uid(),nama,judul,link,catatan,status:'terkirim',tglKirim:Date.now()});
-  save();toast('Tugas video berhasil dikirim');
+  save();toast('✅ Tugas terkirim. Tekan 🔗 Buka Video untuk memastikan video bisa dibuka',4500);
   document.getElementById('tp-nama').value='';document.getElementById('tp-judul').value='';document.getElementById('tp-link').value='';document.getElementById('tp-catatan').value='';
   tabAnggota('tugasppb',null);
 }
@@ -5531,7 +5549,8 @@ const PANDUAN=[
 <li>Kotak kuning menunjukkan Balonpas yang <b>belum punya pamong</b>.</li></ul>`},
 
 {id:'tugasppb',ikon:'🎥',judul:'Tugas PBB (video latihan)',peran:['balonpas','pps_aktif','pelatih','aspelatih1','aspelatih2','pembina','sekretaris','tatib','bendahara'],isi:`
-<ol><li><b>Balonpas</b> merekam latihan PBB mandiri, mengunggah ke <b>Google Drive</b>, lalu mengatur akses link menjadi <b>"Siapa saja yang memiliki link"</b>.</li>
+<p><b>Link dibuat sendiri oleh setiap Balonpas</b> dari Google Drive masing-masing — bukan oleh pamong, dan tidak perlu 1 Drive bersama. Petunjuk langkah demi langkah juga tampil langsung di halaman Tugas PBB.</p>
+<ol><li><b>Balonpas</b> merekam latihan PBB mandiri, mengunggah ke <b>Google Drive</b>, lalu mengatur akses link menjadi <b>"Siapa saja yang memiliki link"</b> (⋮ → Bagikan → Akses umum).</li>
 <li>Menu <b>Anggota → Tugas PBB</b> → tempel link → kirim.</li>
 <li><b>PPS Aktif, Pelatih, Asisten Pelatih, Pembina</b> memeriksa, menandai sudah dicek, dan memberi catatan.</li></ol>`},
 
@@ -6018,7 +6037,7 @@ function resetData(){
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
   © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
-  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 13 Des 2026 · 18.30</span>
+  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 14 Des 2026 · 15.30</span>
 </div>
 </body>
 </html>
