@@ -603,7 +603,36 @@ async function kirimPushNotifikasi(judul,isi){
   }catch(e){}
 }
 let _lastLocalSave=0,_pendingPush=null,_gsPushTimer=null,_gsDirty=false;
-function save(){_lastLocalSave=Date.now();try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){} scheduleGSPush();}
+// ── Penanda waktu perubahan per item (_u) ──
+// MASALAH LAMA: saat menggabung data antar-HP, salinan di HP sendiri SELALU menang.
+// Akibatnya perubahan dari HP lain pada data yang sudah ada (mis. PPS menandai
+// Tugas PBB "sudah dicek" + catatan, Pembina menyetujui proker/izin) tidak pernah
+// sampai ke HP lain — malah tertimpa lagi oleh salinan lama saat HP itu menyimpan.
+// SEKARANG: setiap item yang berubah diberi _u (waktu ubah), dan saat digabung
+// versi yang paling baru yang dipakai.
+let _sig={};
+function itemSig(it){const{_u,...rest}=it;return JSON.stringify(rest);}
+function refreshSig(){_sig={};DATA_ARRAY_KEYS.forEach(k=>{const m=new Map();(D[k]||[]).forEach(it=>{if(it&&it.id!=null)m.set(it.id,itemSig(it));});_sig[k]=m;});}
+function tandaiPerubahan(){
+  const now=Date.now();
+  DATA_ARRAY_KEYS.forEach(k=>{const m=_sig[k];if(!m||!Array.isArray(D[k]))return;
+    D[k].forEach(it=>{if(!it||it.id==null)return;const sg=itemSig(it);if(m.get(it.id)!==sg)it._u=now;});});
+  refreshSig();
+}
+// Untuk data lama (belum punya _u): pilih versi yang isinya lebih lengkap/maju
+// (mis. status "dicek" + catatan, sudah disetujui, sudah ada respon).
+function skorIsi(v){
+  if(v==null||v===false||v==='')return 0;
+  if(Array.isArray(v))return v.reduce((s,x)=>s+1+skorIsi(x),0);
+  if(typeof v==='object')return Object.keys(v).reduce((s,k)=>k==='_u'?s:s+skorIsi(v[k]),0);
+  return 1;
+}
+function pilihVersi(lokal,cloud){
+  const ul=lokal._u||0,uc=cloud._u||0;
+  if(ul||uc)return ul>=uc?lokal:cloud;
+  return skorIsi(lokal)>=skorIsi(cloud)?lokal:cloud;
+}
+function save(){tandaiPerubahan();_lastLocalSave=Date.now();try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){} scheduleGSPush();}
 function scheduleGSPush(){
   if(!GS_URL)return;
   _gsDirty=true;
@@ -710,7 +739,8 @@ function mergeField(key,localVal,cloudVal,delMerged){
     // lokal menimpa per-item berdasarkan id — jadi item baru dari HP lain
     // TETAP ada, dan perubahan yang baru kita buat juga tidak hilang.
     cloudArr.forEach(it=>{ if(it&&it.id!=null)map.set(it.id,it); });
-    localArr.forEach(it=>{ if(it&&it.id!=null)map.set(it.id,it); });
+    // Per item: versi yang paling baru diubah yang dipakai (bukan selalu versi HP ini)
+    localArr.forEach(it=>{ if(!it||it.id==null)return; const c=map.get(it.id); map.set(it.id,c?pilihVersi(it,c):it); });
     const delIds=(delMerged&&delMerged[key])||[];
     delIds.forEach(id=>map.delete(id));
     return Array.from(map.values());
@@ -738,6 +768,7 @@ async function saveGS(){
       keys.forEach(k=>{ if(k!=='_del')merged[k]=mergeField(k,D[k],cloud[k],delMerged); });
       merged._del=delMerged;
       D=Object.assign(D,merged);
+      refreshSig();
       try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
       payload=D;
     }
@@ -788,8 +819,13 @@ async function loadGS(){
       D.config=Object.assign(defConfig,merged.config||{});
       migrasiAngkatan();
       if(!D.ttd&&ttdLama)D.ttd=ttdLama;
+      refreshSig();
       try{localStorage.setItem(SK,JSON.stringify(D));}catch(e){}
       window._lastSyncTime=Date.now();
+      // HP ini menyimpan versi yang lebih baru/lengkap daripada cloud (mis. koreksi
+      // yang dulu sempat tertimpa) → kirim balik supaya HP lain ikut menerima.
+      const beda=DATA_ARRAY_KEYS.some(k=>JSON.stringify(D[k]||[])!==JSON.stringify(d[k]||[]));
+      if(beda)scheduleGSPush();
       return true;
     }
   }catch(e){}
@@ -804,7 +840,7 @@ function tarikManual(){
 }
 async function syncCloud(dir){if(!GS_URL){toast('⚠️ URL Google Sheet belum diisi di Pengaturan → Sinkron');return;}if(dir==='push'){toast('☁️ Menyimpan ke cloud...');clearTimeout(_gsPushTimer);_gsDirty=false;try{await saveGS();toast('✅ Data tersimpan ke Google Sheet');}catch(e){toast('❌ Gagal simpan ke cloud');}}else{toast('☁️ Mengambil data dari cloud...');const ok=await loadGS();if(ok){toast('✅ Data berhasil disinkron dari cloud');goScreen('beranda');}else toast('❌ Gagal ambil data dari cloud');}}
 function saveGSURL(url){GS_URL=url.trim();try{localStorage.setItem('pramansabel_gsurl',GS_URL);}catch(e){}toast(GS_URL?'✅ URL tersimpan':'URL dikosongkan');tabPengaturan('sinkron',document.querySelector('#s-pengaturan .tab.on'));}
-load();
+load();refreshSig();
 // Auto-sync: ambil data dari cloud saat buka app
 if(GS_URL){loadGS().then(ok=>{if(ok&&R)goScreen('beranda');});}
 // Auto-sync setiap 30 detik jika ada role aktif
@@ -838,6 +874,8 @@ setInterval(async()=>{
     // kecuali sedang mengisi form/jendela terbuka.
     const modalBuka=document.getElementById('overlay')?.classList.contains('show');
     if(activeScreen==='kegiatan'&&!sedangMengetik&&!modalBuka&&window._tabKegAktif&&document.getElementById('tab-kegiatan'))renderTabKegiatan(window._tabKegAktif);
+    // Koreksi Tugas PBB / keputusan izin dari HP lain langsung terlihat
+    if(activeScreen==='anggota'&&!sedangMengetik&&!modalBuka&&['tugasppb','izin','pamong','rekap'].includes(window._tabAngAktif))tabAnggota(window._tabAngAktif,document.querySelector('#s-anggota .tab.on'));
   });
 },15000); // 15 detik (dulu 5) supaya hemat kuota HP karena data makin besar
 function showNotif(judul,pesan){
@@ -1525,6 +1563,7 @@ function renderAnggota(){
 }
 
 function tabAnggota(t,btn){
+  window._tabAngAktif=t;
   document.querySelectorAll('#s-anggota .tab').forEach(b=>b.classList.remove('on'));
   btn?.classList.add('on');
   const el=document.getElementById('tab-anggota');
@@ -6037,7 +6076,7 @@ function resetData(){
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
   © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
-  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 14 Des 2026 · 15.30</span>
+  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 17 Des 2026 · 21.40</span>
 </div>
 </body>
 </html>
