@@ -340,7 +340,7 @@ html{scroll-behavior:smooth}
 // DATA STORE
 // ═══════════════════════════════════════════
 const SK = 'pramansabel_v3';
-const APP_VERSION = '3.4'; // NAIKKAN setiap kali file diunggah ulang, supaya HP versi lama dapat pemberitahuan update
+const APP_VERSION = '3.5'; // NAIKKAN setiap kali file diunggah ulang, supaya HP versi lama dapat pemberitahuan update
 // Semua role selain Balonpas & Capas boleh dikasih PIN — kalau tidak, Balonpas/Capas
 // bisa lolos dari filter "Rahasia" dengan cara login memilih role lain yang tanpa PIN
 // (mis. PPS Aktif/Senior/Purna), karena role itu tidak termasuk yang difilter.
@@ -437,7 +437,7 @@ const RABU_ONLY_ROLES=['balonpas','pps_aktif','pps_senior'];
 const ASPEK = ['pb','fisik','mental','disiplin','kepemimpinan','komunikasi'];
 const ASPEK_LBL = ['PBB','Fisik','Mental','Disiplin','Kepemimpinan','Komunikasi'];
 
-function defD(){return{
+function defD(){return{dokumentasi:[],
   anggota:[],
   absensi:[],
   pelanggaran:[],
@@ -704,7 +704,7 @@ function migrasiKodeEtik(){
 }
 // Field data yang berupa daftar/array (punya banyak item dengan id masing-masing).
 // Dipakai supaya sinkronisasi cloud menggabungkan, bukan menimpa habis.
-const DATA_ARRAY_KEYS=['anggota','absensi','pelanggaran','pembinaanKhusus','proker','prokerTahunan','evaluasi','lomba','agenda','adat','info','kas','komando','pengumuman','pemetaan','samapta','materi','izin','paketSoal','hasilSimulasi','izinUlangSimulasi','tugasPPB','pamong'];
+const DATA_ARRAY_KEYS=['dokumentasi','anggota','absensi','pelanggaran','pembinaanKhusus','proker','prokerTahunan','evaluasi','lomba','agenda','adat','info','kas','komando','pengumuman','pemetaan','samapta','materi','izin','paketSoal','hasilSimulasi','izinUlangSimulasi','tugasPPB','pamong'];
 // Hapus satu item dari daftar sekaligus MENANDAINYA sebagai terhapus (tombstone).
 // Kenapa perlu: sinkronisasi cloud menggabungkan data per-id dari cloud+lokal supaya
 // input baru dari HP lain tidak hilang — tapi akibatnya kalau item cuma dibuang dari
@@ -2702,6 +2702,7 @@ function renderKegiatan(){
   let tabs=`<div class="tabs">
     <button class="tab on" onclick="tabKegiatan('proker',this)">Proker</button>
     <button class="tab" onclick="tabKegiatan('tahunan',this)">Tahunan</button>
+    <button class="tab" onclick="tabKegiatan('dokumentasi',this)">📸 Dokumentasi</button>
     <button class="tab" onclick="tabKegiatan('tatib',this)">TATIB</button>
     <button class="tab" onclick="tabKegiatan('lomba',this)">Lomba</button>
     <button class="tab" onclick="tabKegiatan('pemetaan',this)">Pemetaan</button>
@@ -2722,12 +2723,212 @@ function renderTabKegiatan(t){
   const el=document.getElementById('tab-kegiatan');
   if(t==='proker') el.innerHTML=renderProker();
   else if(t==='tahunan') el.innerHTML=renderProkerTahunan();
+  else if(t==='dokumentasi') el.innerHTML=renderDokumentasi();
   else if(t==='tatib') el.innerHTML=renderTatib();
   else if(t==='lomba') el.innerHTML=renderLomba();
   else if(t==='pemetaan') el.innerHTML=renderPemetaan();
   else if(t==='samapta') el.innerHTML=renderSamapta();
   else if(t==='simulasi') el.innerHTML=renderSimulasi();
   else if(t==='share') el.innerHTML=renderShare();
+}
+
+// ═══════════════════════════════════════════
+// 📸 DOKUMENTASI KEGIATAN — foto kegiatan & file jadwal (PDF → gambar per halaman).
+// Data ringkas (judul, tanggal, daftar id foto) ada di D.dokumentasi seperti data lain.
+// FOTO-nya sendiri disimpan TERPISAH di Google Sheet (lembar "PASMANSABEL_FOTO") lewat
+// Apps Script v3, supaya penyimpanan utama tidak cepat penuh & sinkron tetap ringan.
+// Foto hanya diunduh saat ditampilkan atau saat membuat Laporan Pembina.
+// ═══════════════════════════════════════════
+const PERAN_DOK=['pembina','pelatih','aspelatih1','aspelatih2','ketua','wakil','sekretaris','pps_aktif','pps_senior'];
+const DOK_JENIS=['Latihan','Persiapan Lomba','Lomba','Upacara','Rapat/Evaluasi','Jadwal Latihan','Lainnya'];
+const _fotoCache={};         // id foto -> dataURL (di memori saja, supaya tidak memenuhi penyimpanan HP)
+let _dokFile=[];             // foto yang sedang disiapkan di form
+let _dokBulan=null;          // filter bulan daftar (YYYY-MM)
+
+async function dukunganFotoServer(){
+  if(!GS_URL)return false;
+  if(window._fotoOK!==undefined)return window._fotoOK;
+  try{const r=await fetch(GS_URL+'?info=1&t='+Date.now());const j=await r.json();window._fotoOK=!!(j&&j.foto);}catch(e){return false;}
+  return window._fotoOK;
+}
+async function unggahFotoServer(id,data){
+  const r=await fetch(GS_URL,{method:'POST',body:JSON.stringify({aksi:'simpanFoto',id,data})});
+  const j=await r.json();
+  if(!j||!j.ok)throw new Error((j&&j.error)||'Gagal menyimpan foto');
+  _fotoCache[id]=data;
+}
+async function ambilFotoServer(id){
+  if(_fotoCache[id])return _fotoCache[id];
+  if(!GS_URL)return null;
+  try{const r=await fetch(GS_URL+'?foto='+encodeURIComponent(id)+'&t='+Date.now());const j=await r.json();
+    if(j&&j.data){_fotoCache[id]=j.data;return j.data;}}catch(e){}
+  return null;
+}
+function hapusFotoServer(ids){
+  if(!GS_URL||!ids||!ids.length)return;
+  fetch(GS_URL,{method:'POST',body:JSON.stringify({aksi:'hapusFoto',ids})}).catch(()=>{});
+}
+// Perkecil gambar: sisi terpanjang maks `maks` px, JPEG kualitas `q`
+function perkecilGambar(sumber,maks,q){
+  let w=sumber.width,h=sumber.height;
+  const k=Math.min(1,maks/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(sumber,0,0,w,h);
+  return c.toDataURL('image/jpeg',q);
+}
+function bacaFotoFile(file){
+  return new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>{const img=new Image();img.onload=()=>res(perkecilGambar(img,1100,0.62));img.onerror=()=>rej(new Error('Foto tidak bisa dibaca'));img.src=e.target.result;};r.onerror=()=>rej(new Error('File tidak bisa dibaca'));r.readAsDataURL(file);});
+}
+// PDF (mis. jadwal latihan) → gambar tiap halaman (maks 4 halaman) supaya bisa tampil di laporan
+async function pdfKeGambar(file){
+  if(!window.pdfjsLib)throw new Error('Pembaca PDF belum siap, coba muat ulang aplikasi');
+  const buf=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  const hasil=[];const n=Math.min(pdf.numPages,4);
+  for(let i=1;i<=n;i++){
+    const hal=await pdf.getPage(i);const vp0=hal.getViewport({scale:1});
+    const vp=hal.getViewport({scale:Math.min(2.5,1300/Math.max(vp0.width,vp0.height))});
+    const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+    await hal.render({canvasContext:g,viewport:vp}).promise;
+    hasil.push(perkecilGambar(c,1300,0.72));
+  }
+  if(pdf.numPages>4)toast('ℹ️ PDF '+pdf.numPages+' halaman — yang disimpan 4 halaman pertama',4000);
+  return hasil;
+}
+async function pilihFileDok(inp){
+  const files=[...(inp.files||[])];if(!files.length)return;
+  toast('⏳ Menyiapkan file...');
+  for(const f of files){
+    if(_dokFile.length>=8){toast('Maksimal 8 foto/halaman per dokumentasi');break;}
+    try{
+      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){(await pdfKeGambar(f)).forEach(d=>{if(_dokFile.length<8)_dokFile.push(d);});}
+      else if(f.type.startsWith('image/')){_dokFile.push(await bacaFotoFile(f));}
+      else toast('⚠️ '+f.name+' bukan foto/PDF, dilewati');
+    }catch(e){toast('⚠️ '+e.message);}
+  }
+  inp.value='';renderPratinjauDok();
+}
+function renderPratinjauDok(){
+  const el=document.getElementById('dok-prev');if(!el)return;
+  el.innerHTML=_dokFile.map((d,i)=>`<div style="position:relative"><img src="${d}" style="width:100%;height:84px;object-fit:cover;border-radius:8px">
+    <button onclick="_dokFile.splice(${i},1);renderPratinjauDok()" style="position:absolute;top:3px;right:3px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:22px;height:22px">×</button></div>`).join('');
+}
+async function simpanDokumentasi(){
+  const btn=document.getElementById('dok-simpan');if(btn&&btn.disabled)return;
+  const judul=(document.getElementById('dok-judul')?.value||'').trim();
+  const tglV=document.getElementById('dok-tgl')?.value;
+  const jenis=document.getElementById('dok-jenis')?.value||'Lainnya';
+  const ket=(document.getElementById('dok-ket')?.value||'').trim();
+  if(!judul)return toast('Isi judul kegiatan dulu');
+  if(!tglV)return toast('Pilih tanggal kegiatan');
+  if(!_dokFile.length)return toast('Pilih minimal 1 foto atau file PDF');
+  if(!navigator.onLine)return toast('⚠️ Tidak ada internet. Foto perlu diunggah ke Google Sheet.');
+  if(!(await dukunganFotoServer()))return toast('⚠️ Kode Apps Script belum versi 3. Minta Pembina memperbarui Apps Script dulu.',5000);
+  btn.disabled=true;
+  const ids=[];
+  try{
+    for(let i=0;i<_dokFile.length;i++){
+      btn.textContent=`Mengunggah ${i+1}/${_dokFile.length}…`;
+      const id='f'+uid();await unggahFotoServer(id,_dokFile[i]);ids.push(id);
+    }
+  }catch(e){
+    hapusFotoServer(ids);btn.disabled=false;btn.textContent='📤 Simpan Dokumentasi';
+    return toast('❌ Gagal mengunggah: '+e.message+'. Cek internet lalu coba lagi.',5000);
+  }
+  if(!Array.isArray(D.dokumentasi))D.dokumentasi=[];
+  D.dokumentasi.push({id:uid(),tgl:tglV,judul,jenis,ket,fotoIds:ids,oleh:RLBL[R],role:R,w:Date.now()});
+  _dokFile=[];_dokBulan=tglV.slice(0,7);
+  save();toast('✅ Dokumentasi tersimpan & otomatis masuk Laporan Pembina bulan ini',4000);
+  renderTabKegiatan('dokumentasi');
+}
+function hapusDokumentasi(id){
+  const d=(D.dokumentasi||[]).find(x=>x.id===id);if(!d)return;
+  if(!confirm('Hapus dokumentasi "'+d.judul+'" beserta '+(d.fotoIds||[]).length+' fotonya?'))return;
+  tandaHapus('dokumentasi',id);hapusFotoServer(d.fotoIds);
+  save();toast('🗑 Dokumentasi dihapus');renderTabKegiatan('dokumentasi');
+}
+function lihatFotoDok(id){
+  const src=_fotoCache[id];if(!src)return toast('Foto masih dimuat...');
+  openModal(`<div class="modal-title">📸 Foto <button class="modal-close" onclick="closeModal()">×</button></div><img src="${src}" style="width:100%;border-radius:8px">`);
+}
+// Isi semua <img data-foto="id"> yang belum termuat
+function muatFotoDiLayar(root){
+  (root||document).querySelectorAll('img[data-foto]').forEach(img=>{
+    const id=img.dataset.foto;if(img.dataset.siap)return;
+    if(_fotoCache[id]){img.src=_fotoCache[id];img.dataset.siap='1';return;}
+    ambilFotoServer(id).then(d=>{if(d){img.src=d;img.dataset.siap='1';}else img.alt='Foto tidak ditemukan';});
+  });
+}
+const FOTO_KOSONG="data:image/svg+xml;utf8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90"><rect width="100%" height="100%" fill="#e5e7eb"/><text x="50%" y="54%" font-size="11" text-anchor="middle" fill="#6b7280" font-family="Arial">memuat…</text></svg>');
+
+function renderDokumentasi(){
+  const bisa=PERAN_DOK.includes(R);
+  const now=new Date();const ymNow=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  const ym=_dokBulan||ymNow;
+  const hariIni=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+  let html='';
+  if(bisa){
+    html+=`<div class="card">
+      <div class="card-title">📸 Tambah Dokumentasi Kegiatan</div>
+      <p style="font-size:12px;color:var(--fg2);margin-bottom:8px">Foto kegiatan atau file jadwal latihan (PDF/foto) otomatis masuk <b>Laporan Pembina</b> bulan yang sama, di bagian Lampiran Dokumentasi.</p>
+      <div class="field"><label>Tanggal kegiatan</label><input type="date" id="dok-tgl" value="${hariIni}" max="${hariIni}"></div>
+      <div class="field"><label>Judul kegiatan</label><input id="dok-judul" placeholder="Contoh: Latihan PBB persiapan LKBB Toboali"></div>
+      <div class="field"><label>Jenis</label><select id="dok-jenis">${DOK_JENIS.map(j=>`<option>${j}</option>`).join('')}</select></div>
+      <div class="field"><label>Keterangan (opsional)</label><textarea id="dok-ket" rows="2" placeholder="Contoh: Latihan variasi formasi, diikuti 24 anggota"></textarea></div>
+      <div class="field"><label>Foto / file jadwal (PDF) — maks 8</label><input type="file" accept="image/*,application/pdf" multiple onchange="pilihFileDok(this)"></div>
+      <div id="dok-prev" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px"></div>
+      <button class="btn btn-primary btn-full" id="dok-simpan" onclick="simpanDokumentasi()">📤 Simpan Dokumentasi</button>
+      <p style="font-size:11px;color:var(--fg2);margin-top:6px">Foto diperkecil otomatis. Butuh internet saat menyimpan.</p>
+    </div>`;
+  }
+  const daftar=(D.dokumentasi||[]).filter(d=>(d.tgl||'').slice(0,7)===ym).sort((a,b)=>(b.tgl||'').localeCompare(a.tgl||'')||(b.w||0)-(a.w||0));
+  html+=`<div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 8px;gap:8px">
+    <div class="sec" style="margin:0">🗂️ Dokumentasi ${labelBulanYM(ym)}</div>
+    <input type="month" value="${ym}" max="${ymNow}" onchange="_dokBulan=this.value;renderTabKegiatan('dokumentasi')" style="padding:6px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg);color:var(--fg)"></div>`;
+  if(!daftar.length)html+=`<div class="alert alert-warn">Belum ada dokumentasi bulan ini.</div>`;
+  daftar.forEach(d=>{
+    const bolehHapus=R==='pembina'||d.role===R;
+    html+=`<div class="item"><div class="item-head"><div><div class="item-title">${esc(d.judul)}</div>
+      <div class="item-sub">${tgl(tanggalKeDate(d.tgl).getTime())} · ${esc(d.jenis||'-')} · oleh ${esc(d.oleh||'-')}</div></div>
+      <span class="badge badge-info">${(d.fotoIds||[]).length} foto</span></div>
+      ${d.ket?`<div style="font-size:12.5px;margin-top:6px">${esc(d.ket)}</div>`:''}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px">${(d.fotoIds||[]).map(id=>`<img data-foto="${id}" src="${_fotoCache[id]||FOTO_KOSONG}" onclick="lihatFotoDok('${id}')" style="width:100%;height:90px;object-fit:cover;border-radius:8px;cursor:pointer;background:#e5e7eb">`).join('')}</div>
+      ${bolehHapus?`<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" style="color:#ef4444" onclick="hapusDokumentasi('${d.id}')">🗑 Hapus</button></div>`:''}
+    </div>`;
+  });
+  setTimeout(()=>{renderPratinjauDok();muatFotoDiLayar(document.getElementById('tab-kegiatan'));},0);
+  return html;
+}
+
+// ── Untuk Laporan Pembina ──
+function dokumentasiBulan(ym){return (D.dokumentasi||[]).filter(d=>(d.tgl||'').slice(0,7)===ym).sort((a,b)=>(a.tgl||'').localeCompare(b.tgl||''));}
+async function siapkanFotoLaporan(ym){
+  const ids=[];dokumentasiBulan(ym).forEach(d=>(d.fotoIds||[]).forEach(id=>{if(!_fotoCache[id])ids.push(id);}));
+  if(!ids.length)return false;
+  toast('⏳ Memuat '+ids.length+' foto dokumentasi...');
+  for(let i=0;i<ids.length;i+=4)await Promise.all(ids.slice(i,i+4).map(ambilFotoServer));
+  return true;
+}
+function htmlLampiranDokumentasi(ym,bulan){
+  const list=dokumentasiBulan(ym);if(!list.length)return '';
+  const sel='border:1px solid #999;padding:6px;vertical-align:top;text-align:center;width:50%';
+  let rows='';
+  list.forEach(d=>{
+    const fotos=d.fotoIds||[];
+    const judul=`<p style="margin:10pt 0 4pt;text-align:left"><strong>${esc(d.judul)}</strong> — ${tgl(tanggalKeDate(d.tgl).getTime())} · ${esc(d.jenis||'')}${d.ket?'<br><span style="font-size:10pt">'+esc(d.ket)+'</span>':''}</p>`;
+    let tabel='';
+    if(d.jenis==='Jadwal Latihan'){
+      // Halaman jadwal ditampilkan besar, satu per baris, supaya tulisannya terbaca
+      fotos.forEach(id=>{tabel+=`<tr><td style="${sel};width:100%"><img src="${_fotoCache[id]||FOTO_KOSONG}" style="max-width:100%;max-height:220mm;object-fit:contain"></td></tr>`;});
+    }else for(let i=0;i<fotos.length;i+=2){
+      tabel+='<tr>'+[fotos[i],fotos[i+1]].map(id=>id?`<td style="${sel}"><img src="${_fotoCache[id]||FOTO_KOSONG}" style="max-width:100%;max-height:75mm;object-fit:contain"></td>`:`<td style="${sel};border:none"></td>`).join('')+'</tr>';
+    }
+    rows+=judul+`<table style="width:100%;border-collapse:collapse;table-layout:fixed">${tabel}</table>`;
+  });
+  return `<div data-pisah style="page-break-before:always;break-before:page"></div>
+  <h2 style="text-align:center">LAMPIRAN<br>DOKUMENTASI KEGIATAN BULAN ${esc(String(bulan).toUpperCase())}</h2>${rows}
+  <p style="text-align:center;font-size:9pt;color:#888;margin-top:10pt">Dokumentasi diunggah oleh Pembina, Pelatih, dan Pengurus melalui PASMANSABEL</p>`;
 }
 
 // PROKER
@@ -5094,7 +5295,7 @@ B. Saran
     <button class="wa-btn" style="margin:0" onclick="shareWA(getLapTeks())">\ud83d\udce4 Bagikan Teks ke WA</button>
   </div>
   <div class="alert alert-ok" style="font-size:12px">👁 Pratinjau di bawah ini <b>sama persis</b> dengan hasil cetak PDF & Word. Semua data yang terisi di aplikasi bulan ini (absensi, izin, kedisiplinan, Proker Tahunan, pamong, Tugas PBB, pemetaan, samapta, simulasi, lomba, notulen, agenda, keuangan) otomatis masuk.</div>
-  <div class="card" style="overflow-x:auto;background:#fff;padding:0"><style>${buildLaporanStyleCSS()} #lap-pratinjau .lap-cetak{padding:12px;font-size:10.5pt} #lap-pratinjau .cover{min-height:auto!important;page-break-after:auto}</style><div id="lap-pratinjau"><div class="lap-cetak">${buildLaporanBodyHTML()}</div></div></div>
+  <div class="card" style="overflow-x:auto;background:#fff;padding:0"><style>${buildLaporanStyleCSS()} #lap-pratinjau .lap-cetak{padding:12px;font-size:10.5pt} #lap-pratinjau .cover{min-height:auto!important;page-break-after:auto}</style><div id="lap-pratinjau"><div class="lap-cetak">${buildLaporanBodyHTML()}</div></div></div>${(setTimeout(()=>siapkanFotoLaporan(_laporanBulan).then(ada=>{const el=document.querySelector('#lap-pratinjau .lap-cetak');if(ada&&el)el.innerHTML=buildLaporanBodyHTML();}),50),'')}
   <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--fg2)">Versi teks (untuk disalin/WA)</summary><div class="card" style="overflow-x:auto"><pre style="font-size:11px;white-space:pre-wrap;line-height:1.75;font-family:'Courier New',monospace">${esc(lapTeks)}</pre></div></details>`;
 }
 function buildLaporanStyleCSS(){
@@ -5281,8 +5482,15 @@ function buildLaporanBodyHTML(){
     <td><p>Ketua PPS<br>PASKIBRA ${tahun}</p><br><br><br><br><p><strong><u>Fitriana</u></strong></p></td>
   </tr></table>
   </div>
-  <br><p style="text-align:center;font-size:9pt;color:#888">*Laporan digenerate otomatis oleh PASMANSABEL — ${tgl()} ${new Date().toLocaleTimeString('id-ID')}*</p>`;
+  <br><p style="text-align:center;font-size:9pt;color:#888">*Laporan digenerate otomatis oleh PASMANSABEL — ${tgl()} ${new Date().toLocaleTimeString('id-ID')}*</p>
+  ${htmlLampiranDokumentasi(ym,labelBulanYM(ym))}`;
 }
+// Sebelum mencetak/mengirim laporan, pastikan foto dokumentasi bulan itu sudah dimuat
+['downloadLaporanPDF','downloadLaporanWord','shareLaporanPDF'].forEach(nm=>{setTimeout(()=>{
+  const asli=window[nm];if(typeof asli!=='function'||asli._denganFoto)return;
+  const baru=function(...a){return siapkanFotoLaporan(_laporanBulan).catch(()=>{}).then(()=>asli.apply(this,a));};
+  baru._denganFoto=true;window[nm]=baru;
+},0);});
 function downloadLaporanWord(){
   const[tahunYm,bulanNumIdx]=_laporanBulan.split('-').map(Number);
   const bulanNum=new Date(tahunYm,bulanNumIdx-1,1).toLocaleDateString('id-ID',{month:'long'});
@@ -5320,7 +5528,7 @@ function cariPotonganHalaman(wrap,tinggiHal){
     if(/break-inside:\s*avoid|page-break-inside:\s*avoid/.test(st)){const b=pos(d);if(b.bottom-b.top<tinggiHal*0.9)atom.push(b);}
   });
   const judul=atom.filter(b=>/^H[1-3]$/.test(b.el.tagName));
-  const paksaPisah=[...wrap.querySelectorAll('.cover')].map(el=>pos(el).bottom);
+  const paksaPisah=[...wrap.querySelectorAll('.cover')].map(el=>pos(el).bottom).concat([...wrap.querySelectorAll('[data-pisah]')].map(el=>pos(el).top)).sort((a,b)=>a-b);
   const memotong=t=>atom.some(b=>b.top<t-0.5&&b.bottom>t+0.5);
   const hal=[];let awal=0;
   while(awal<total-1){
@@ -5617,6 +5825,11 @@ const PANDUAN=[
 <li><b>Share</b> — kumpulan materi dan informasi PASKIBRA.</li></ul>
 <div class="pd-tip">📷 Foto yang diunggah otomatis dikecilkan supaya tidak memberatkan HP dan penyimpanan.</div>`},
 
+{id:'dokumentasi',ikon:'📸',judul:'Dokumentasi Kegiatan (foto & jadwal)',isi:`
+<p><b>Pembina, Pelatih, Asisten Pelatih, Ketua, Sekretaris, dan PPS</b> bisa mengunggah foto kegiatan atau file jadwal latihan.</p>
+<ol><li>Menu <b>Kegiatan → 📸 Dokumentasi</b>.</li><li>Isi tanggal, judul (mis. <i>Latihan PBB persiapan LKBB Toboali</i>), jenis, dan keterangan.</li>
+<li>Pilih foto (boleh beberapa sekaligus, maks 8) atau file <b>PDF jadwal</b> — PDF otomatis diubah jadi gambar per halaman.</li><li>Tekan <b>📤 Simpan Dokumentasi</b> (butuh internet).</li></ol>
+<div class="pd-tip">Foto otomatis masuk <b>Laporan Pembina</b> bulan yang sama, di bagian <b>Lampiran Dokumentasi Kegiatan</b> (PDF & Word).</div>`},
 {id:'laporan',ikon:'📊',judul:'Laporan, Keuangan & Rekap',isi:`
 <ul><li><b>Keuangan</b> — semua bisa melihat kas masuk/keluar. Hanya <b>Bendahara</b> yang mencatat transaksi.</li>
 <li><b>Evaluasi</b> — notulen rapat/evaluasi oleh Pembina, Pelatih, atau Sekretaris.</li>
@@ -5799,7 +6012,8 @@ const ARSIP_KATEGORI=[
   {k:'pelanggaran',n:'Pelanggaran',on:true},{k:'kas',n:'Kas (saldo tetap dibawa)',on:true},
   {k:'proker',n:'Proker per-kegiatan',on:true},{k:'samapta',n:'Samapta',on:true},
   {k:'hasilSimulasi',n:'Hasil Simulasi Soal',on:true},{k:'tugasPPB',n:'Tugas PBB',on:true},
-  {k:'lomba',n:'Lomba (riwayat prestasi)',on:false}
+  {k:'lomba',n:'Lomba (riwayat prestasi)',on:false},
+  {k:'dokumentasi',n:'Dokumentasi foto (foto tetap tersimpan di Google Sheet)',on:false}
 ];
 function arsipBatasDefault(){const d=new Date();const y=d.getMonth()>=6?d.getFullYear():d.getFullYear()-1;return y+'-07-01';}
 function arsipLbl(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -6076,7 +6290,7 @@ function resetData(){
 
 <div id="footer-cr" style="text-align:center;padding:16px;font-size:11px;color:var(--fg3);margin-top:8px;border-top:1px solid var(--border)">
   © 2026 Eki Ripan J.R, S.Pd., M.Pd., Gr. · Pembina PASKIBRA MAN 1 Belitung<br>
-  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 18 Des 2026 · 14.00 (v3.4)</span>
+  <span style="font-size:10px;opacity:.7">PASMANSABEL — Aplikasi Manajemen PASKIBRA MAN 1 Belitung</span><br><span style="font-size:10px;opacity:.6">Versi 30 Des 2026 · 11.30 (v3.5)</span>
 </div>
 </body>
 </html>
